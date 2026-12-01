@@ -9,5 +9,9 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--coldz-hosts") {
         std::process::exit(coldz_launcher_lib::hosts_main(&args[i + 1..]));
     }
+    // 0.6.0: the copy started as administrator runs winws for «Помощь со связью» (src/zapret.rs) until the launcher closes
+    if let Some(i) = args.iter().position(|a| a == "--coldz-net") {
+        std::process::exit(coldz_launcher_lib::net_main(&args[i + 1..]));
+    }
     coldz_launcher_lib::run()
 }

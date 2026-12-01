@@ -3,6 +3,22 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.6.0
+
+- В «Настройках» две новые вещи: «Помощь со связью с FiveM», если FiveM не входит у вашего провайдера, и «Удалить FiveM», если FiveM запомнил чужую GTA или сломался.
+- EN: Two new things in Settings: "FiveM connection help" if FiveM does not sign in through your provider, and "Remove FiveM" if FiveM remembers someone else's GTA or is broken.
+- ES: Dos novedades en Ajustes: «Ayuda de conexión con FiveM» si FiveM no inicia sesión con tu proveedor, y «Eliminar FiveM» si FiveM recuerda el GTA de otra persona o está roto.
+- PT-BR: Duas novidades em Configurações: «Ajuda de conexão com o FiveM» se o FiveM não faz login no seu provedor, e «Remover o FiveM» se o FiveM lembra o GTA de outra pessoa ou está quebrado.
+- Зачем: 30.11 игроки прислали Александру рецепт, с которым FiveM входит без VPN (zapret-discord-youtube 1.9.8b, «general
+  (ALT)», Game Filter TCP, домены Cfx.re), и батник полной очистки FiveM. Подробно README 7о.
+- `zapret.rs`: архив качается только с официального выпуска и по вшитому SHA-256, у каждого из 8 бинарников свой хеш; в
+  установщике ничего нового. winws запускает повышенная копия лаунчера (`--coldz-net`, один запрос Windows) из
+  `C:\Program Files\COLDZ\net-1.9.8b`, в задании «убить вместе со мной», и снимает его, когда лаунчер закрыт. IP сервера
+  COLDZ, запасных серверов и релеев — в исключениях. Свой winws у игрока — второй не запускаем.
+- `reset.rs`: то же, что батник игрока: папки FiveM и CitizenFX, ключи HKCU, ярлыки; лицензия игры
+  (`DigitalEntitlements`) по галочке. FiveM не закрылся — ничего не удаляется.
+- Тесты: `zapret::tests`, `reset::tests`, `netfix_and_reset_in_the_window`.
+
 ## 0.5.10
 
 - «Играть» больше не запускает FiveM так, как игра не разрешает: если ссылку fivem:// забрал лаунчер другого проекта, лаунчер скажет об этом и подскажет адрес, а не уронит игру.

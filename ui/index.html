@@ -192,10 +192,35 @@
           <input type="checkbox" id="pref-tray">
           <span data-i18n="pref_tray"></span>
         </label>
+        <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
+        <label class="check">
+          <input type="checkbox" id="pref-netfix">
+          <span data-i18n="pref_netfix"></span>
+        </label>
+        <p class="dialog__hint" id="netfix-state" hidden></p>
       </div>
       <div class="dialog__actions">
         <button class="btn" id="btn-report-open" data-i18n="report_open"></button>
+        <!-- 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs), как батник игрока -->
+        <button class="btn" id="btn-reset-open" data-i18n="reset_open"></button>
         <button class="btn" id="btn-settings-close" data-i18n="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 0.6.0: удалить FiveM начисто: папки FiveM и CitizenFX, ключи HKCU, ярлыки; по галочке лицензия (DigitalEntitlements) -->
+  <div class="dialog" id="reset" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="reset-title">
+      <h2 class="dialog__title" id="reset-title" data-i18n="reset_title"></h2>
+      <p class="dialog__text" data-i18n="reset_text"></p>
+      <label class="check">
+        <input type="checkbox" id="reset-license">
+        <span data-i18n="reset_license"></span>
+      </label>
+      <p class="dialog__hint" id="reset-result" hidden></p>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-reset-do" data-i18n="reset_do"></button>
+        <button class="btn" id="btn-reset-close" data-i18n="close"></button>
       </div>
     </div>
   </div>

@@ -84,6 +84,8 @@ pub struct Settings {
     pub window: Option<crate::window::Geometry>,
     /// 0.5.0: «Сворачивать в трей»: minimize hides the window to the tray icon next to the clock.
     pub tray: bool,
+    /// 0.6.0: «Помощь со связью с FiveM» (zapret.rs): «Играть» starts winws first (one Windows prompt).
+    pub netfix: bool,
 }
 
 pub fn load(path: &Path) -> Settings {
@@ -208,7 +210,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz-nick-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true };
+        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"fivemPath\""));

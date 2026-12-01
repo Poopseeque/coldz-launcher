@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 /// `C:\Windows\System32`, asked from Windows itself: the elevated copy must not believe `%SystemRoot%` (a user can
 /// change it for his own processes).
 #[cfg(windows)]
-fn system_dir() -> PathBuf {
+pub(crate) fn system_dir() -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     let mut buf = [0u16; 512];
@@ -42,7 +42,7 @@ fn system_dir() -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn system_dir() -> PathBuf {
+pub(crate) fn system_dir() -> PathBuf {
     PathBuf::from("C:\\Windows\\System32")
 }
 
@@ -185,11 +185,11 @@ impl Watch {
         (hex && w.pid != 0 && w.pid != std::process::id()).then_some(w)
     }
 
-    fn args(&self) -> String {
+    pub(crate) fn args(&self) -> String {
         format!("--coldz-watch {} {} {}", self.pid, self.created, self.name)
     }
 
-    fn event(&self, what: &str) -> String {
+    pub(crate) fn event(&self, what: &str) -> String {
         format!("Local\\coldz-hosts-{}-{what}", self.name)
     }
 }
@@ -239,7 +239,7 @@ impl Helper {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use super::*;
     use std::cell::RefCell;
     use std::os::windows::ffi::OsStrExt;
@@ -269,18 +269,18 @@ mod win {
     const READY_TIMEOUT: Duration = Duration::from_secs(60);
     /// The one-shot copy (remove the block).
     const DONE_TIMEOUT: Duration = Duration::from_secs(120);
-    pub(super) const WINDOW_CLASS: &str = "coldz-hosts-guard";
+    pub(crate) const WINDOW_CLASS: &str = "coldz-hosts-guard";
 
     fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    fn raw(h: &OwnedHandle) -> HANDLE {
+    pub(crate) fn raw(h: &OwnedHandle) -> HANDLE {
         h.as_raw_handle() as HANDLE
     }
 
     /// Takes over a handle Windows returned. None: null.
-    unsafe fn owned(h: HANDLE) -> Option<OwnedHandle> {
+    pub(crate) unsafe fn owned(h: HANDLE) -> Option<OwnedHandle> {
         (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h as _))
     }
 
@@ -307,7 +307,7 @@ mod win {
         full(a) == full(b)
     }
 
-    enum Asked {
+    pub(crate) enum Asked {
         /// The launcher that asked: its process, to wait for.
         Launcher(OwnedHandle),
         /// The prompt was confirmed by another Windows account: that process cannot be watched from here.
@@ -316,7 +316,7 @@ mod win {
         Gone,
     }
 
-    fn launcher(watch: &Watch) -> Asked {
+    pub(crate) fn launcher(watch: &Watch) -> Asked {
         let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, watch.pid) };
         let Some(h) = (unsafe { owned(h) }) else {
             return if unsafe { GetLastError() } == ERROR_ACCESS_DENIED { Asked::OtherUser } else { Asked::Gone };
@@ -334,7 +334,7 @@ mod win {
         }
     }
 
-    fn open_event(name: &str, access: u32) -> Option<OwnedHandle> {
+    pub(crate) fn open_event(name: &str, access: u32) -> Option<OwnedHandle> {
         let name = wide(std::ffi::OsStr::new(name));
         unsafe { owned(OpenEventW(access, 0, name.as_ptr())) }
     }
@@ -461,7 +461,7 @@ mod win {
 
     /// This exe as administrator with `params`: one Windows prompt. `owner` — the launcher's window (HWND, 0 = none):
     /// the prompt then comes up in front of it, not blinking on the taskbar. Blocks while the prompt is open.
-    fn start_elevated(params: &str, owner: isize) -> Result<OwnedHandle, Refused> {
+    pub(crate) fn start_elevated(params: &str, owner: isize) -> Result<OwnedHandle, Refused> {
         let exe = std::env::current_exe().map_err(|_| Refused::Failed)?;
         let verb = wide(std::ffi::OsStr::new("runas"));
         let exe_w = wide(exe.as_os_str());
@@ -535,14 +535,14 @@ mod win {
     }
 
     /// The launcher's end of one request: who asks, and the two events.
-    pub(super) struct Ask {
+    pub(crate) struct Ask {
         pub watch: Watch,
         ready: OwnedHandle,
         stop: OwnedHandle,
     }
 
     impl Ask {
-        pub(super) fn new() -> Result<Ask, Refused> {
+        pub(crate) fn new() -> Result<Ask, Refused> {
             use ring::rand::SecureRandom;
             let mut id = [0u8; 16];
             ring::rand::SystemRandom::new().fill(&mut id).map_err(|_| Refused::Failed)?;
@@ -565,7 +565,7 @@ mod win {
         }
 
         /// The copy has started: until it says the block is in, or ends.
-        pub(super) fn wait(self, process: OwnedHandle, limit: Duration) -> Result<Option<Helper>, Refused> {
+        pub(crate) fn wait(self, process: OwnedHandle, limit: Duration) -> Result<Option<Helper>, Refused> {
             let handles = [raw(&self.ready), raw(&process)];
             let r = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, limit.as_millis() as u32) };
             if r == WAIT_OBJECT_0 {

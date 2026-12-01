@@ -25,6 +25,7 @@ mod gamebuild;
 mod hosts;
 mod netcheck;
 mod nick;
+mod reset;
 mod route;
 mod running;
 mod signin;
@@ -33,6 +34,7 @@ mod storage;
 mod support;
 mod tunnel;
 mod window;
+mod zapret;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -221,6 +223,12 @@ fn remote_signin() -> &'static RwLock<Option<signin::Setup>> {
     S.get_or_init(|| RwLock::new(None))
 }
 
+/// 0.6.0: `netfix.hosts` from news.json: extra names for «Помощь со связью» (zapret.rs). Empty = the built-in ones only.
+fn remote_netfix_hosts() -> &'static RwLock<Vec<String>> {
+    static H: OnceLock<RwLock<Vec<String>>> = OnceLock::new();
+    H.get_or_init(|| RwLock::new(Vec::new()))
+}
+
 /// 0.5.7: `proxyCheck` from news.json. `None` = the key is missing: the built-in one.
 fn remote_proxy_check() -> &'static RwLock<Option<netcheck::ProxyCheck>> {
     static P: OnceLock<RwLock<Option<netcheck::ProxyCheck>>> = OnceLock::new();
@@ -308,6 +316,16 @@ fn apply_feed(v: &serde_json::Value) {
         .and_then(|t| serde_json::from_value::<Vec<storage::Entry>>(t.clone()).ok());
     if let Ok(mut slot) = remote_storage().write() {
         *slot = table;
+    }
+    // 0.6.0: `netfix: {"hosts": [...]}` — more names for «Помощь со связью»; missing = only the built-in ones
+    let netfix_hosts: Vec<String> = v
+        .get("netfix")
+        .and_then(|n| n.get("hosts"))
+        .and_then(|h| h.as_array())
+        .map(|l| l.iter().filter_map(|x| x.as_str()).map(str::to_string).take(200).collect())
+        .unwrap_or_default();
+    if let Ok(mut slot) = remote_netfix_hosts().write() {
+        *slot = netfix_hosts;
     }
     // 0.5.4: `gameBuild: {"preset": false}` — CitizenFX.ini is not touched; missing or not true/false = built-in
     if let Ok(mut slot) = remote_preset().write() {
@@ -1184,6 +1202,11 @@ pub fn hosts_main(args: &[String]) -> i32 {
     }
 }
 
+/// 0.6.0: the elevated copy for «Помощь со связью» (`--coldz-net <dir> --coldz-watch ...`, main.rs, zapret.rs).
+pub fn net_main(args: &[String]) -> i32 {
+    zapret::net_main(args)
+}
+
 /// Runs the futures at once, answers in order (no extra crate for one join).
 async fn join_all<F: std::future::Future>(futs: Vec<F>) -> Vec<F::Output> {
     let mut pending: Vec<Option<std::pin::Pin<Box<F>>>> = futs.into_iter().map(|f| Some(Box::pin(f))).collect();
@@ -1524,6 +1547,7 @@ fn signin_cleanup(app: &AppHandle) {
 
 /// Before an update is installed: the elevated copy runs from the same exe and would keep the installer from replacing it.
 fn signin_before_update(app: &AppHandle) {
+    netfix_stop_now(app, "помощь со связью выключена перед обновлением");
     let has_helper = { signin_lock().helper.is_some() };
     if has_helper && release_block(app, false).is_ok() {
         signin_is_off(app, "резервный маршрут входа выключен перед обновлением");
@@ -1583,6 +1607,218 @@ async fn signin_resume(app: AppHandle) {
     }
 }
 
+
+// ---------------------------------------------------------------- «Помощь со связью» (0.6.0, zapret.rs)
+
+#[derive(Default)]
+struct NetRun {
+    /// The elevated copy that runs winws and stops it when the launcher goes.
+    helper: Option<hosts::Helper>,
+    /// winws was already running when we looked (the player's own): nothing of ours to stop.
+    external: bool,
+}
+
+fn net_run() -> std::sync::MutexGuard<'static, NetRun> {
+    static RUN: OnceLock<std::sync::Mutex<NetRun>> = OnceLock::new();
+    RUN.get_or_init(|| std::sync::Mutex::new(NetRun::default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct NetfixStatus {
+    /// The player turned it on in «Настройки»: «Играть» starts it.
+    enabled: bool,
+    /// Running now (ours, or the player's own winws).
+    active: bool,
+    external: bool,
+    /// The files are downloaded already (no download before the next start).
+    ready: bool,
+}
+
+fn netfix_dir(app: &AppHandle) -> PathBuf {
+    config_dir(app).unwrap_or_else(std::env::temp_dir).join("net").join(zapret::VERSION)
+}
+
+fn netfix_status_now(app: &AppHandle) -> NetfixStatus {
+    let enabled = settings_path(app).map(|p| nick::load(&p).netfix).unwrap_or(false);
+    let mut run = net_run();
+    if run.helper.as_ref().is_some_and(|h| !h.alive()) {
+        // winws ended by itself (or was closed): the copy is gone, nothing runs
+        run.helper = None;
+    }
+    if run.external && !zapret::winws_running() {
+        run.external = false;
+    }
+    NetfixStatus {
+        enabled,
+        active: run.helper.is_some() || run.external,
+        external: run.external,
+        ready: zapret::ready(&netfix_dir(app)),
+    }
+}
+
+#[tauri::command]
+fn netfix_status(app: AppHandle) -> NetfixStatus {
+    netfix_status_now(&app)
+}
+
+/// The checkbox in «Настройки». Off: whatever runs of ours stops at once (no prompt: the copy is there).
+#[tauri::command]
+fn netfix_set(app: AppHandle, on: bool) -> NetfixStatus {
+    let _ = update_settings(&app, |s| s.netfix = on);
+    if !on {
+        netfix_stop_now(&app, "помощь со связью выключена в настройках");
+    }
+    netfix_status_now(&app)
+}
+
+#[tauri::command]
+fn netfix_stop(app: AppHandle) -> NetfixStatus {
+    netfix_stop_now(&app, "помощь со связью выключена");
+    netfix_status_now(&app)
+}
+
+fn netfix_stop_now(app: &AppHandle, why: &str) {
+    let helper = net_run().helper.take();
+    if let Some(h) = helper {
+        let ok = h.stop(Duration::from_secs(8));
+        if let Some(log) = net_log_path(app) {
+            fivem::write_log(&log, why, &[if ok { "winws остановлен".into() } else { "копия не ответила вовремя".into() }]);
+        }
+    }
+}
+
+/// IP addresses winws must never touch: the COLDZ server, the reserve servers, the relays.
+async fn coldz_ips() -> Vec<std::net::IpAddr> {
+    let mut hostports: Vec<String> = Vec::new();
+    if let Some(a) = primary_address() {
+        if let Target::Direct { host, port } = parse_address(&a) {
+            hostports.push(format!("{host}:{port}"));
+        }
+    }
+    hostports.extend(effective_relays());
+    hostports.extend(effective_signin().tunnels.iter().map(|t| t.address.clone()));
+    let mut ips: Vec<std::net::IpAddr> = Vec::new();
+    for hp in hostports {
+        let found = tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host(hp)).await;
+        if let Ok(Ok(addrs)) = found {
+            for a in addrs {
+                if !ips.contains(&a.ip()) {
+                    ips.push(a.ip());
+                }
+            }
+        }
+    }
+    ips
+}
+
+/// «Играть» with «Помощь со связью» on: downloads the files once (event `netfix-step` "download"), then one Windows prompt
+/// ("prompt") and winws runs until the launcher closes. Ok also when winws already runs (the player's own). Err: "network" |
+/// "bad" | "disk" (download), "cancelled" (no on the prompt), "driver" (winws ended at once: an antivirus or a policy stopped
+/// the driver), "failed".
+#[tauri::command]
+async fn netfix_start(app: AppHandle) -> Result<NetfixStatus, String> {
+    if netfix_status_now(&app).active {
+        return Ok(netfix_status_now(&app));
+    }
+    let log = net_log_path(&app);
+    let say = |title: &str, lines: &[String]| {
+        if let Some(l) = log.as_ref() {
+            fivem::write_log(l, title, lines);
+        }
+    };
+    if zapret::winws_running() {
+        net_run().external = true;
+        say("помощь со связью: winws уже работает (свой у игрока), второй не запускаем", &[]);
+        return Ok(netfix_status_now(&app));
+    }
+    let dir = netfix_dir(&app);
+    let have = zapret::ready(&dir);
+    if !have {
+        let _ = app.emit("netfix-step", "download");
+    }
+    let started = Instant::now();
+    let fetched: Result<Option<Vec<u8>>, zapret::PrepareError> =
+        if have { Ok(None) } else { zapret::download(&download_client(), zapret::ZIP_URL).await.map(Some) };
+    let prepared = match fetched {
+        Ok(bytes) => {
+            let d = dir.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                zapret::prepare_with(&d, || bytes.ok_or(zapret::PrepareError::Bad), zapret::ZIP_SHA256, zapret::BINS)
+            })
+            .await
+            .unwrap_or(Err(zapret::PrepareError::Disk))
+        }
+        Err(e) => Err(e),
+    };
+    match prepared {
+        Ok(true) => say(
+            &format!("помощь со связью: файлы {} скачаны и проверены", zapret::VERSION),
+            &[format!("{:.1} с", started.elapsed().as_secs_f64())],
+        ),
+        Ok(false) => {}
+        Err(e) => {
+            say("помощь со связью: файлы не готовы", &[format!("{} ← {}", e.key(), zapret::ZIP_URL)]);
+            return Err(e.key().into());
+        }
+    }
+    let extra = remote_netfix_hosts().read().map(|g| g.clone()).unwrap_or_default();
+    let ips = coldz_ips().await;
+    if let Err(e) = zapret::write_lists(&dir, &extra, &ips) {
+        say("помощь со связью: списки не записались", &[e.key().into()]);
+        return Err(e.key().into());
+    }
+    let _ = app.emit("netfix-step", "prompt");
+    tokio::time::sleep(PROMPT_NOTICE).await;
+    let owner = owner_window(&app);
+    let src = dir.clone();
+    let asked =
+        tauri::async_runtime::spawn_blocking(move || zapret::request(&src, owner)).await.map_err(|_| "failed".to_string())?;
+    let _ = app.emit("netfix-step", "done");
+    match asked {
+        Ok(helper) => {
+            net_run().helper = helper;
+            let mut lines = vec![format!("не трогает: {}", ips.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "))];
+            lines.extend(zapret::log_tail(6));
+            say("помощь со связью включена: winws работает, пока открыт лаунчер", &lines);
+            Ok(netfix_status_now(&app))
+        }
+        Err(hosts::Refused::Cancelled) => {
+            say("помощь со связью: на запрос Windows ответили «Нет»", &[]);
+            Err("cancelled".into())
+        }
+        Err(hosts::Refused::Failed) => {
+            let c = zapret::last_code() as i32;
+            let mut lines = vec![format!("код повышенной копии {c}")];
+            lines.extend(zapret::log_tail(12));
+            say("помощь со связью не включилась", &lines);
+            if c == zapret::code::ALREADY {
+                net_run().external = true;
+                return Ok(netfix_status_now(&app));
+            }
+            Err(if c == zapret::code::WINWS_DIED { "driver" } else { "failed" }.into())
+        }
+    }
+}
+
+/// «Удалить FiveM начисто» in «Настройки» (reset.rs). Writes what went where into fivem-search.log.
+#[tauri::command]
+async fn fivem_reset(app: AppHandle, entitlements: bool) -> reset::Outcome {
+    let out = tauri::async_runtime::spawn_blocking(move || reset::run(entitlements)).await.unwrap_or_default();
+    if let Ok(mut g) = last_launch().lock() {
+        *g = None;
+    }
+    if let Some(log) = search_log_path(&app) {
+        let mut lines: Vec<String> = out.removed.iter().map(|p| format!("удалено: {p}")).collect();
+        lines.extend(out.failed.iter().map(|p| format!("не удалось: {p}")));
+        if out.still_running > 0 {
+            lines.push(format!("FiveM не закрылся ({} процессов): ничего не удалено", out.still_running));
+        }
+        let title = if entitlements { "«Удалить FiveM начисто» (с лицензией Rockstar)" } else { "«Удалить FiveM начисто»" };
+        fivem::write_log(&log, title, &lines);
+    }
+    out
+}
 
 #[tauri::command]
 async fn server_status() -> Status {
@@ -2270,6 +2506,11 @@ pub fn run() {
             signin_status,
             signin_enable,
             signin_disable,
+            netfix_status,
+            netfix_set,
+            netfix_start,
+            netfix_stop,
+            fivem_reset,
             crash_hint,
             server_info,
             support_preview,
@@ -2285,6 +2526,8 @@ pub fn run() {
             // 0.4.0: the hosts block must not outlive the forwarder (signin.rs)
             if let tauri::RunEvent::Exit = event {
                 signin_cleanup(app);
+                // 0.6.0: winws goes with the launcher anyway (the elevated copy watches it); this only makes it at once
+                netfix_stop_now(app, "помощь со связью выключена при выходе");
                 // 0.5.0: a downloaded update goes in quietly now (after the hosts block is gone)
                 install_on_exit(app);
             }
@@ -2499,6 +2742,36 @@ mod tests {
         for key in ["cancelled", "network", "remote", "bad", "space", "disk"] {
             assert!(app.contains(&format!("{key}: \"storage_")), "{key}");
         }
+    }
+
+    /// 0.6.0: «Помощь со связью» and «Удалить FiveM начисто»: every text on 4 languages, neutral words only (docs/ПРАВИЛА.md),
+    /// every error of netfix_start has its text, the help starts before the check and before FiveM.
+    #[test]
+    fn netfix_and_reset_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js");
+        let keys = [
+            "pref_netfix", "netfix_on", "netfix_waits", "netfix_external", "netfix_button", "netfix_download", "netfix_prompt",
+            "launched_netfix", "netfix_cancelled", "netfix_network", "netfix_bad", "netfix_disk", "netfix_driver", "netfix_failed",
+            "reset_open", "reset_title", "reset_text", "reset_license", "reset_do", "reset_busy", "reset_done", "reset_partly",
+            "reset_running", "reset_nothing",
+        ];
+        for key in keys {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let low = l.to_lowercase();
+                for bad in ["zapret", "запрет", "обход", "dpi", "блокир", "bypass", "vpn", "winws", "rockstar", "—"] {
+                    assert!(!low.contains(bad), "{key}: {l}");
+                }
+            }
+        }
+        for code in ["network", "bad", "disk", "cancelled", "driver"] {
+            assert!(app.contains(&format!("{code}: \"netfix_{code}\"")), "{code}");
+        }
+        let at = |what: &str| app.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("netfixError = await startNetfix();") < at("const netCheck = without"));
+        assert!(at("netfixError = await startNetfix();") < at("await invoke(\"play\")"));
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.

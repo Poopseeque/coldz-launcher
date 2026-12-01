@@ -206,6 +206,14 @@
     $("fivem-storage").hidden = true;
     $("storage-bar").hidden = true;
     delete box.dataset.step;
+    // 0.6.0: «Играть» starts the help with the connection: the download, then «Windows спросит разрешение»
+    if (netfixStep) {
+      box.dataset.state = "via";
+      box.dataset.step = netfixStep;
+      text.textContent = t("netfix_" + netfixStep);
+      actions.hidden = true;
+      return;
+    }
     // 0.5.7: «Играть» connects through the COLDZ server: one line per step («Windows спросит разрешение» before it asks)
     if (viaStep) {
       box.dataset.state = "via";
@@ -426,6 +434,68 @@
   function renderSettings() {
     if ($("settings").hidden) return;
     $("pref-tray").checked = !!prefs.tray;
+    $("pref-netfix").checked = !!netfix.enabled;
+    const state = netfix.external ? "netfix_external" : netfix.active ? "netfix_on" : netfix.enabled ? "netfix_waits" : null;
+    $("netfix-state").hidden = !state;
+    if (state) $("netfix-state").textContent = t(state);
+  }
+
+  // ------------------------------------------------------------ 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs)
+  // The checkbox in «Настройки»; «Играть» then starts it first: a one-time download, one Windows prompt, and it runs until
+  // the launcher closes. A failure never stops «Играть»: FiveM starts as usual and the line says what happened.
+  let netfix = { enabled: false, active: false, external: false, ready: false };
+  let netfixStep = null;   // null | "download" | "prompt" (src-tauri/src/lib.rs `netfix-step`)
+  const NETFIX_ERRORS = { network: "netfix_network", bad: "netfix_bad", disk: "netfix_disk", cancelled: "netfix_cancelled", driver: "netfix_driver" };
+  function onNetfixStep(step) {
+    netfixStep = ["download", "prompt"].includes(step) ? step : null;
+    renderFivem();
+  }
+  async function setNetfix(on) {
+    try { netfix = (await invoke("netfix_set", { on })) || netfix; } catch (e) { console.warn("netfix:", e); }
+    renderSettings();
+  }
+  async function startNetfix() {
+    try {
+      netfix = (await invoke("netfix_start")) || netfix;
+      return null;
+    } catch (e) {
+      return NETFIX_ERRORS[String(e || "")] || "netfix_failed";
+    } finally {
+      onNetfixStep(null);
+      renderSettings();
+    }
+  }
+
+  // ------------------------------------------------------------ 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs)
+  let resetBusy = false;
+  function openReset() {
+    $("settings").hidden = true;
+    $("reset").hidden = false;
+    $("reset-license").checked = false;
+    $("reset-result").hidden = true;
+    $("btn-reset-do").disabled = false;
+    $("btn-reset-do").textContent = t("reset_do");
+    $("btn-reset-close").focus();
+  }
+  async function doReset() {
+    if (resetBusy) return;
+    resetBusy = true;
+    const btn = $("btn-reset-do");
+    btn.disabled = true;
+    btn.textContent = t("reset_busy");
+    let out = null;
+    try { out = await invoke("fivem_reset", { entitlements: $("reset-license").checked }); } catch (e) { console.warn("reset:", e); }
+    resetBusy = false;
+    btn.textContent = t("reset_do");
+    let key = "reset_done";
+    if (!out) key = "reset_partly";
+    else if (out.stillRunning > 0) key = "reset_running";
+    else if (out.failed && out.failed.length) key = "reset_partly";
+    else if (!out.removed || !out.removed.length) key = "reset_nothing";
+    btn.disabled = key === "reset_done" || key === "reset_nothing";
+    $("reset-result").hidden = false;
+    $("reset-result").textContent = t(key, { n: out && out.failed ? out.failed.length : 0 });
+    refreshFivem();
   }
   // 0.5.0: «Сворачивать в трей»; the tray menu speaks the window's language
   let prefs = { tray: false };
@@ -730,9 +800,18 @@
     }, ms);
     btn.disabled = true;
     btn.classList.add("is-busy");
+    // 0.6.0) The help with the connection, when it is on in «Настройки» and not running yet: before the check, so the check
+    // already goes through it. Whatever happens, «Играть» goes on.
+    let netfixError = null;
+    let netfixNow = false;
+    if (!without && netfix.enabled && !netfix.active) {
+      label.textContent = t("netfix_button");
+      netfixError = await startNetfix();
+      netfixNow = !netfixError;
+    }
     // 0) Connection to Cfx.re and COLDZ, in parallel with the nick (not repeated when a check that lets «Играть» go on is
     // less than a minute old).
-    const fresh = net.report && !net.running && !netStops(net.report) && Date.now() - net.at < NET_FRESH_MS;
+    const fresh = !netfixNow && net.report && !net.running && !netStops(net.report) && Date.now() - net.at < NET_FRESH_MS;
     const netCheck = without ? Promise.resolve(null) : fresh ? Promise.resolve(net.report) : runNetCheck();
     label.textContent = t(without || fresh ? "launching" : "net_checking_short");
     // 0.3.5) The route: the main server answers within ~3 s, or the first reserve route that answers
@@ -761,6 +840,7 @@
       openNet(true);
       return;
     }
+    const helped = netfix.active && !netfix.external;
     // 0.5.7: the sign-in does not answer at the provider, the COLDZ server can carry it: no questions, only Windows asks once.
     // Not for a FiveM that is open already (it has signed in).
     if (netRes && netRes.plan === "via" && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
@@ -797,13 +877,14 @@
       } else if (action === "launched" && res && res.build) {
         // 0.5.4: the game build was just set: FiveM may download the game data first («Continue»). A little longer
         // before the window goes away, so the line can be read.
-        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : null);
-        setTimeout(minimizeWindow, via ? 10000 : 8000);
+        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError);
+        setTimeout(minimizeWindow, via || helped ? 10000 : 8000);
       } else {
         // 0.5.7: through the COLDZ server the launcher has to stay open while FiveM runs
-        const key = action === "passed" ? "launched_passed" : via ? "launched_via" : "launched";
-        showFivemMessage(key, via ? 60000 : 10000);
-        setTimeout(minimizeWindow, via ? 6000 : 2500);
+        // 0.6.0: the help with the connection too (it stops with the launcher)
+        const key = action === "passed" ? "launched_passed" : via ? "launched_via" : helped ? "launched_netfix" : "launched";
+        showFivemMessage(key, via || helped || netfixError ? 60000 : 10000, false, netfixError);
+        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError ? 9000 : 2500);
       }
     } catch (err) {
       if (err === "fivem_missing") {
@@ -1030,6 +1111,10 @@
     $("lang").onchange = (e) => { lang = e.target.value; storageSet("lang", lang); applyLang(); if (prefs.tray) setTray(true); };
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
+    $("pref-netfix").onchange = (e) => setNetfix(e.target.checked);
+    $("btn-reset-open").onclick = openReset;
+    $("btn-reset-do").onclick = doReset;
+    $("btn-reset-close").onclick = () => { $("reset").hidden = true; };
     $("btn-max").onclick = () => appWindow.toggleMaximize();
     $("btn-close").onclick = () => appWindow.close();
     $("play").onclick = play;
@@ -1062,6 +1147,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (!$("restart").hidden) $("restart").hidden = true;
+      else if (!$("reset").hidden) { if (!resetBusy) $("reset").hidden = true; }
       else if (!$("report").hidden) $("report").hidden = true;
       else if (!$("settings").hidden) $("settings").hidden = true;
       else if (!$("net").hidden) closeNet();
@@ -1073,6 +1159,7 @@
     $("version").textContent = "v" + cfg.version;
     try { portable = !!(await invoke("is_portable")); } catch { portable = false; }
     try { prefs = (await invoke("get_prefs")) || prefs; } catch { /* first start */ }
+    try { netfix = (await invoke("netfix_status")) || netfix; } catch { /* older backend */ }
     // the tray icon comes back with the launcher (labels in the current language)
     if (prefs.tray) setTray(true);
     $("max-players").textContent = cfg.maxPlayers;
@@ -1095,6 +1182,7 @@
     T.event.listen("update-ready", () => { updateReady = true; renderUpdate(); }).catch(() => {});
     T.event.listen("storage-progress", (e) => onStorageProgress(e.payload)).catch(() => {});
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
+    T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
 
     setInterval(refreshStatus, STATUS_EVERY_MS);
     setInterval(refreshInfo, INFO_EVERY_MS);
@@ -1141,9 +1229,14 @@
     }
     if (q.get("more") === "1") setTimeout(() => document.getElementById("btn-net-more").click(), 4500);
     if (q.get("step")) setTimeout(() => { if (listeners["signin-step"]) listeners["signin-step"]({ payload: q.get("step") }); }, 1500);
-    if (card === "report" || card === "settings") {
+    if (card === "report" || card === "settings" || card === "reset") {
       setTimeout(() => document.getElementById(card === "report" ? "btn-report-open" : "btn-settings").click(), 1500);
     }
+    if (card === "reset") setTimeout(() => document.getElementById("btn-reset-open").click(), 2000);
+    // 0.6.0: ?netfix=on (включена в настройках) | run (уже работает) | external | cancel | driver | network; &hold=download|prompt
+    // ?reset=ok|partly|running|nothing — ответ «Удалить FiveM начисто»
+    let netfixOn = ["on", "cancel", "driver", "network"].includes(q.get("netfix")) || q.get("netfix") === "run";
+    let netfixActive = q.get("netfix") === "run";
     const data = {
       get_config: {
         serverName: "COLDZ", maxPlayers: 48, ownerEmail: "owner@example.com", version: "preview",
@@ -1309,6 +1402,30 @@
       // the support report card, &card=settings — the settings card
       // 0.5.0: ?restart=<minutes> — a restart announced (1 = the card on «Играть»)
       if (cmd === "set_tray") return { tray: !!(args && args.on) };
+      if (cmd === "netfix_status") return { enabled: netfixOn, active: netfixActive, external: q.get("netfix") === "external", ready: false };
+      if (cmd === "netfix_set") { netfixOn = !!(args && args.on); if (!netfixOn) netfixActive = false; return { enabled: netfixOn, active: netfixActive, external: false, ready: false }; }
+      if (cmd === "netfix_stop") { netfixActive = false; return { enabled: netfixOn, active: false, external: false, ready: true }; }
+      if (cmd === "netfix_start") {
+        const step = async (name, ms) => {
+          if (listeners["netfix-step"]) listeners["netfix-step"]({ payload: name });
+          await new Promise((r) => { if (q.get("hold") !== name) setTimeout(r, ms); });
+        };
+        await step("download", 1500);
+        if (q.get("netfix") === "network") throw "network";
+        await step("prompt", 1800);
+        const bad = { cancel: "cancelled", driver: "driver" }[q.get("netfix")];
+        if (bad) throw bad;
+        netfixActive = true;
+        return { enabled: true, active: true, external: false, ready: true };
+      }
+      if (cmd === "fivem_reset") {
+        await new Promise((r) => setTimeout(r, 900));
+        const r = q.get("reset") || "ok";
+        if (r === "running") return { removed: [], failed: [], stillRunning: 2 };
+        if (r === "nothing") return { removed: [], failed: [], stillRunning: 0 };
+        if (r === "partly") return { removed: ["C:\\Users\\x\\AppData\\Roaming\\CitizenFX"], failed: ["C:\\Users\\x\\AppData\\Local\\FiveM"], stillRunning: 0 };
+        return { removed: ["C:\\Users\\x\\AppData\\Local\\FiveM", "C:\\Users\\x\\AppData\\Roaming\\CitizenFX"], failed: [], stillRunning: 0 };
+      }
       if (cmd === "minimize_window") return null;
       if (cmd === "server_info") {
         const m = q.get("restart");
