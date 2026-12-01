@@ -62,9 +62,6 @@ struct Link {
     /// Optional small text on the icon, e.g. "EN" / "PT".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     badge: Option<String>,
-    /// 01.12: text next to the icon (the site button "coldz.vip"); none = a round icon only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    text: Option<String>,
     /// Empty = button hidden.
     #[serde(default)]
     url: String,

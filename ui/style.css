@@ -520,9 +520,6 @@ button, select { font: inherit; color: inherit; }
   font-size: 9px; line-height: 1.2; letter-spacing: .04em;
 }
 .social:hover { border-color: var(--blood-hi); background: rgba(92, 20, 27, .85); box-shadow: 0 0 14px rgba(224, 38, 46, .45); }
-/* 01.12: the site as a pill with its name, after the round icons */
-.social--site { width: auto; padding: 0 14px 0 11px; gap: 7px; display: flex; border-radius: 19px; font-family: var(--display); font-size: 13px; letter-spacing: .1em; color: var(--ink); }
-.social--site svg { width: 15px; height: 15px; }
 .social:hover svg { fill: #fff; }
 
 .legal { text-align: right; margin-left: auto; }
@@ -531,13 +528,11 @@ button, select { font: inherit; color: inherit; }
 .legal__contact { font-size: 12px; color: var(--faint); user-select: text; -webkit-user-select: text; }
 .legal__contact a { color: var(--ink); }
 
-/* 01.12: nine buttons and the legal lines stay in one row down to 861px: smaller buttons, the site as a round globe */
+/* 01.12: nine buttons and the legal lines stay in one row down to 861px: smaller buttons */
 @media (max-width: 1080px) {
   .socials { gap: 6px; }
   .social { width: 34px; height: 34px; }
   .social svg { width: 15px; height: 15px; }
-  .social--site { width: 34px; padding: 0; justify-content: center; border-radius: 50%; }
-  .social--site span { display: none; }
   .legal__disclaimer { font-size: 10px; letter-spacing: .08em; }
 }
 

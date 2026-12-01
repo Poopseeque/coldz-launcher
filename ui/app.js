@@ -1111,8 +1111,7 @@
     for (const link of (cfg && cfg.links) || []) {
       if (!link.url) continue;
       if (Array.isArray(link.langs) && link.langs.length && !link.langs.includes(lang)) continue;
-      // 01.12: "text" (the site) = a pill with the icon and its name
-      const btn = el("button", link.text ? "social social--site" : "social");
+      const btn = el("button", "social");
       btn.title = link.label;
       btn.setAttribute("aria-label", link.label);
       const path = window.ICONS && ICONS[link.icon];
@@ -1126,7 +1125,6 @@
       } else {
         btn.textContent = link.label.slice(0, 2).toUpperCase();
       }
-      if (link.text) btn.append(el("span", "", link.text));
       if (link.badge) btn.append(el("span", "social__badge", link.badge));
       btn.onclick = () => openExternal(link.url);
       nav.append(btn);
@@ -1291,7 +1289,7 @@
           { icon: "instagram", label: "Instagram", langs: ["pt-BR"], url: "https://www.instagram.com/coldz_gta5_dayz_br/" },
           { icon: "facebook", label: "Facebook (English)", badge: "EN", url: "https://www.facebook.com/profile.php?id=61595536000990" },
           { icon: "facebook", label: "Facebook (Português)", badge: "PT", url: "https://www.facebook.com/profile.php?id=61595611447942" },
-          { icon: "site", label: "coldz.vip", text: "coldz.vip", url: "https://coldz.vip" }
+          { icon: "site", label: "coldz.vip", url: "https://coldz.vip" }
         ]
       },
       detect_fivem: { installed: q.get("fivem") !== "0" },
