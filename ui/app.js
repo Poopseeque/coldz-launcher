@@ -448,7 +448,7 @@
   // 0.6.1: the plans of the check that «Играть» first tries to fix with it, by itself; once per launcher run
   const NETFIX_TRIES = ["via", "noroute", "cfx", "via_bad"];
   let netfixTried = false;
-  const NETFIX_ERRORS = { network: "netfix_network", bad: "netfix_bad", disk: "netfix_disk", cancelled: "netfix_cancelled", driver: "netfix_driver" };
+  const NETFIX_ERRORS = { network: "netfix_network", bad: "netfix_bad", disk: "netfix_disk", cancelled: "netfix_cancelled", driver: "netfix_driver", declined: "netfix_declined" };
   function onNetfixStep(step) {
     netfixStep = ["download", "prompt"].includes(step) ? step : null;
     renderFivem();
@@ -457,9 +457,19 @@
     try { netfix = (await invoke("netfix_set", { on })) || netfix; } catch (e) { console.warn("netfix:", e); }
     renderSettings();
   }
-  async function startNetfix() {
+  // 0.6.2 (Александр 01.12): VPN и чужие «запреты» выгружаются перед нашей помощью, но сначала окно говорит, что именно
+  // (src-tauri/src/conflicts.rs). «Не спрашивать» — дальше без окна. Один запуск за раз: «Играть» и старт лаунчера ждут
+  // один и тот же.
+  let netfixRunning = null;
+  function startNetfix() {
+    if (!netfixRunning) netfixRunning = runNetfix().finally(() => { netfixRunning = null; });
+    return netfixRunning;
+  }
+  async function runNetfix() {
     try {
-      netfix = (await invoke("netfix_start")) || netfix;
+      const found = (await invoke("netfix_conflicts").catch(() => [])) || [];
+      if (found.length && storageGet("netfixQuiet") !== "1" && !(await askConflicts(found))) throw "declined";
+      netfix = (await invoke("netfix_start", { stopOthers: found.length > 0 })) || netfix;
       return null;
     } catch (e) {
       return NETFIX_ERRORS[String(e || "")] || "netfix_failed";
@@ -467,6 +477,36 @@
       onNetfixStep(null);
       renderSettings();
     }
+  }
+  function askConflicts(found) {
+    return new Promise((resolve) => {
+      const list = $("conflicts-list");
+      list.textContent = "";
+      for (const f of found) {
+        const li = document.createElement("li");
+        li.textContent = f.name + " (" + t(f.kind === "vpn" ? "conflict_vpn" : "conflict_other") + ")";
+        list.appendChild(li);
+      }
+      $("conflicts-quiet").checked = false;
+      $("conflicts").hidden = false;
+      $("btn-conflicts-go").focus();
+      const done = (yes) => {
+        $("conflicts").hidden = true;
+        if (yes && $("conflicts-quiet").checked) storageSet("netfixQuiet", "1");
+        $("btn-conflicts-go").onclick = null;
+        $("btn-conflicts-later").onclick = null;
+        resolve(yes);
+      };
+      $("btn-conflicts-go").onclick = () => done(true);
+      $("btn-conflicts-later").onclick = () => done(false);
+    });
+  }
+  // 0.6.2: «при запуске лаунчера … загружал наш запрет»: помощь включена в «Настройках» (или включилась сама и помогла) —
+  // она поднимается сразу при старте, не дожидаясь «Играть»
+  async function netfixAtStart() {
+    if (!netfix.enabled || netfix.active || busy) return;
+    const err = await startNetfix();
+    if (err && err !== "netfix_declined") showFivemMessage(err, 20000);
   }
 
   // ------------------------------------------------------------ 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs)
@@ -1173,6 +1213,7 @@
       if (e.key !== "Escape") return;
       if (!$("restart").hidden) $("restart").hidden = true;
       else if (!$("reset").hidden) { if (!resetBusy) $("reset").hidden = true; }
+      else if (!$("conflicts").hidden) $("btn-conflicts-later").click();
       else if (!$("report").hidden) $("report").hidden = true;
       else if (!$("settings").hidden) $("settings").hidden = true;
       else if (!$("net").hidden) closeNet();
@@ -1208,6 +1249,7 @@
     T.event.listen("storage-progress", (e) => onStorageProgress(e.payload)).catch(() => {});
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
+    setTimeout(netfixAtStart, 2500);
 
     setInterval(refreshStatus, STATUS_EVERY_MS);
     setInterval(refreshInfo, INFO_EVERY_MS);
@@ -1430,6 +1472,13 @@
       if (cmd === "netfix_status") return { enabled: netfixOn, active: netfixActive, external: q.get("netfix") === "external", ready: false };
       if (cmd === "netfix_set") { netfixOn = !!(args && args.on); if (!netfixOn) netfixActive = false; return { enabled: netfixOn, active: netfixActive, external: false, ready: false }; }
       if (cmd === "netfix_stop") { netfixActive = false; return { enabled: netfixOn, active: false, external: false, ready: true }; }
+      if (cmd === "netfix_conflicts") {
+        // 0.6.2: ?others=1 — на ПК работают VPN и свой «запрет»
+        return q.get("others") ? [
+          { name: "AmneziaVPN", kind: "vpn", processes: ["AmneziaVPN.exe"], services: ["AmneziaVPN-service"], restore: true },
+          { name: "zapret", kind: "dpi", processes: ["winws.exe"], services: ["zapret"], restore: true }
+        ] : [];
+      }
       if (cmd === "netfix_start") {
         const step = async (name, ms) => {
           if (listeners["netfix-step"]) listeners["netfix-step"]({ payload: name });

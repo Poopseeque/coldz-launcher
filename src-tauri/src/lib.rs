@@ -20,6 +20,7 @@
 //!     before FiveM starts, from FiveM's own address, continuing after a break, checked by SHA-1,
 //!   * updates itself through the Tauri updater (signed with our own key).
 
+mod conflicts;
 mod fivem;
 mod gamebuild;
 mod hosts;
@@ -1716,9 +1717,20 @@ async fn coldz_ips() -> Vec<std::net::IpAddr> {
 /// ("prompt") and winws runs until the launcher closes. Ok also when winws already runs (the player's own). Err: "network" |
 /// "bad" | "disk" (download), "cancelled" (no on the prompt), "driver" (winws ended at once: an antivirus or a policy stopped
 /// the driver), "failed".
+/// 0.6.2: what would be unloaded before the help starts (conflicts.rs): VPN and other such programs, for the warning card.
+/// Empty while the help runs.
 #[tauri::command]
-async fn netfix_start(app: AppHandle) -> Result<NetfixStatus, String> {
-    if netfix_status_now(&app).active {
+fn netfix_conflicts(app: AppHandle) -> Vec<conflicts::Found> {
+    if netfix_status_now(&app).active && !net_run().external {
+        return Vec::new();
+    }
+    conflicts::for_window(&conflicts::find())
+}
+
+#[tauri::command]
+async fn netfix_start(app: AppHandle, stop_others: Option<bool>) -> Result<NetfixStatus, String> {
+    let stop_others = stop_others.unwrap_or(false);
+    if netfix_status_now(&app).active && !(stop_others && net_run().external) {
         return Ok(netfix_status_now(&app));
     }
     let log = net_log_path(&app);
@@ -1727,7 +1739,7 @@ async fn netfix_start(app: AppHandle) -> Result<NetfixStatus, String> {
             fivem::write_log(l, title, lines);
         }
     };
-    if zapret::winws_running() {
+    if zapret::winws_running() && !stop_others {
         net_run().external = true;
         say("помощь со связью: winws уже работает (свой у игрока), второй не запускаем", &[]);
         return Ok(netfix_status_now(&app));
@@ -1772,13 +1784,22 @@ async fn netfix_start(app: AppHandle) -> Result<NetfixStatus, String> {
     tokio::time::sleep(PROMPT_NOTICE).await;
     let owner = owner_window(&app);
     let src = dir.clone();
-    let asked =
-        tauri::async_runtime::spawn_blocking(move || zapret::request(&src, owner)).await.map_err(|_| "failed".to_string())?;
+    let unload: Vec<String> = if stop_others { conflicts::find().iter().map(|f| f.name.clone()).collect() } else { Vec::new() };
+    let asked = tauri::async_runtime::spawn_blocking(move || zapret::request(&src, owner, stop_others))
+        .await
+        .map_err(|_| "failed".to_string())?;
     let _ = app.emit("netfix-step", "done");
     match asked {
         Ok(helper) => {
-            net_run().helper = helper;
+            {
+                let mut run = net_run();
+                run.helper = helper;
+                run.external = false;
+            }
             let mut lines = vec![format!("не трогает: {}", ips.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "))];
+            if !unload.is_empty() {
+                lines.push(format!("выгружено по согласию игрока: {}", unload.join(", ")));
+            }
             lines.extend(zapret::log_tail(6));
             say("помощь со связью включена: winws работает, пока открыт лаунчер", &lines);
             Ok(netfix_status_now(&app))
@@ -2509,6 +2530,7 @@ pub fn run() {
             netfix_status,
             netfix_set,
             netfix_start,
+            netfix_conflicts,
             netfix_stop,
             fivem_reset,
             crash_hint,
@@ -2754,7 +2776,7 @@ mod tests {
             "pref_netfix", "netfix_on", "netfix_waits", "netfix_external", "netfix_button", "netfix_download", "netfix_prompt",
             "launched_netfix", "netfix_cancelled", "netfix_network", "netfix_bad", "netfix_disk", "netfix_driver", "netfix_failed",
             "reset_open", "reset_title", "reset_text", "reset_license", "reset_do", "reset_busy", "reset_done", "reset_partly",
-            "reset_running", "reset_nothing",
+            "reset_running", "reset_nothing", "netfix_declined", "conflicts_title", "conflicts_quiet", "conflicts_go", "conflicts_later", "conflict_other",
         ];
         for key in keys {
             let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
@@ -2837,7 +2859,8 @@ mod tests {
             }
             assert!(!low.contains("маршрут") && !low.contains("релей") && !low.contains("обход"), "{key}: {text}");
             // VPN: only in the connection card (docs/ПРАВИЛА.md)
-            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy"].contains(key), "{key}: {text}");
+            // 0.6.2 (Александр 01.12): и в предупреждении перед помощью со связью: что будет выгружено
+            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy", "conflicts_text", "conflicts_note", "conflict_vpn"].contains(key), "{key}: {text}");
             assert!(!low.contains("http"), "{key}: {text}");
         }
         // the required line of the FiveM license stays

@@ -208,6 +208,24 @@
     </div>
   </div>
 
+  <!-- 0.6.2: перед помощью со связью: что будет выгружено (src-tauri/src/conflicts.rs), Александр 01.12 -->
+  <div class="dialog" id="conflicts" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="conflicts-title">
+      <h2 class="dialog__title" id="conflicts-title" data-i18n="conflicts_title"></h2>
+      <p class="dialog__text" data-i18n="conflicts_text"></p>
+      <ul class="netlist" id="conflicts-list"></ul>
+      <p class="dialog__hint" data-i18n="conflicts_note"></p>
+      <label class="check">
+        <input type="checkbox" id="conflicts-quiet">
+        <span data-i18n="conflicts_quiet"></span>
+      </label>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-conflicts-go" data-i18n="conflicts_go"></button>
+        <button class="btn" id="btn-conflicts-later" data-i18n="conflicts_later"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- 0.6.0: удалить FiveM начисто: папки FiveM и CitizenFX, ключи HKCU, ярлыки; по галочке лицензия (DigitalEntitlements) -->
   <div class="dialog" id="reset" hidden>
     <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="reset-title">

@@ -3,7 +3,22 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.6.1
+## 0.6.2
+
+- Помощь со связью теперь включается сразу при запуске лаунчера и работает и для Discord. Если у вас запущен VPN или похожая программа, лаунчер сначала покажет, что выключит, и вернёт их службы, когда вы его закроете.
+- EN: Connection help now turns on right when the launcher starts and works for Discord too. If a VPN or a similar program is running, the launcher first shows what it will turn off and starts their services again when you close it.
+- ES: La ayuda de conexión ahora se activa al abrir el lanzador y funciona también para Discord. Si tienes una VPN o un programa parecido, el lanzador primero muestra qué apagará y arranca sus servicios de nuevo al cerrarlo.
+- PT-BR: A ajuda de conexão agora liga assim que o launcher abre e funciona também para o Discord. Se uma VPN ou programa parecido estiver rodando, o launcher primeiro mostra o que vai desligar e liga os serviços deles de novo quando você o fecha.
+- Зачем: Александр 01.12: «при запуске лаунчера надо чтобы он выгружал все впны и выгружал другие запреты и загружал наш запрет
+  и надо сделать предупреждение что будут выгружены такие то такие то штуки … дискорд».
+- `conflicts.rs`: вшитый список VPN и программ обхода (процессы и службы). Окно «Включить помощь со связью» перечисляет найденное,
+  «Выключить и продолжить» / «Не сейчас», галочка «Больше не спрашивать». Повышенная копия с `--stop-others` сама находит их
+  заново по тому же списку, останавливает службы, закрывает процессы, после выключения помощи запускает службы обратно.
+- `zapret.rs`: части «general (ALT)» для Discord (голос UDP 19294-19344, 50000-50100, медиа на 2053/2083/2087/2096/8443),
+  домены Discord из `list-general.txt`, файл `quic_initial_dbankcloud_ru.bin`.
+- Старт лаунчера: помощь включена в «Настройках» (или включилась сама и помогла) — включается через 2,5 с после запуска.
+- Слово VPN и названия найденных программ — только в этом окне (слово Александра 01.12), тест `no_questions_in_the_window`.
+
 
 - Если FiveM не входит у вашего провайдера, «Играть» сама включает помощь со связью: Windows один раз спросит разрешение. Помогло, и лаунчер это запомнит.
 - EN: If FiveM does not sign in through your provider, Play turns on the connection help by itself: Windows asks for permission once. If it helps, the launcher remembers it.
