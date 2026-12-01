@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.7.3",
+      "date": "2026-12-01",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.7.3",
+        "en": "Launcher 0.7.3",
+        "es": "Lanzador 0.7.3",
+        "pt-BR": "Launcher 0.7.3"
+      },
+      "body": {
+        "ru": "Помощь со связью теперь включается сразу при запуске лаунчера и работает и для Discord. Если у вас запущен VPN или похожая программа, лаунчер сначала покажет, что именно выключит: нажмите «Выключить и продолжить» или «Не сейчас». Когда вы закроете лаунчер, их службы запустятся снова. Лаунчер обновится сам.",
+        "en": "Connection help now turns on right when the launcher starts and works for Discord too. If a VPN or a similar program is running, the launcher first shows what exactly it will turn off: press \"Turn off and continue\" or \"Not now\". When you close the launcher, their services start again. The launcher updates itself.",
+        "es": "La ayuda de conexión ahora se activa al abrir el lanzador y funciona también para Discord. Si tienes una VPN o un programa parecido, el lanzador primero muestra qué apagará: pulsa «Apagar y continuar» o «Ahora no». Al cerrar el lanzador, sus servicios arrancan de nuevo. El lanzador se actualiza solo.",
+        "pt-BR": "A ajuda de conexão agora liga assim que o launcher abre e funciona também para o Discord. Se uma VPN ou programa parecido estiver rodando, o launcher primeiro mostra o que vai desligar: clique em «Desligar e continuar» ou «Agora não». Quando você fecha o launcher, os serviços deles voltam a funcionar. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.7.1",
       "date": "2026-12-01",
       "pinned": false,
@@ -793,5 +810,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T13:43:01Z"
+  "signedAt": "2026-12-01T14:07:13Z"
 }
