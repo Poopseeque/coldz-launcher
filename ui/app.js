@@ -57,6 +57,13 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+    // 01.12: the line under COLDZ, words split by red dots
+    const tag = $("tagline");
+    tag.replaceChildren();
+    t("tagline").split("|").forEach((w, i) => {
+      if (i) tag.append(el("i"));
+      tag.append(el("span", "", w.trim()));
+    });
     renderNick();
     renderStatusText();
     renderAddress();
@@ -1104,7 +1111,8 @@
     for (const link of (cfg && cfg.links) || []) {
       if (!link.url) continue;
       if (Array.isArray(link.langs) && link.langs.length && !link.langs.includes(lang)) continue;
-      const btn = el("button", "social");
+      // 01.12: "text" (the site) = a pill with the icon and its name
+      const btn = el("button", link.text ? "social social--site" : "social");
       btn.title = link.label;
       btn.setAttribute("aria-label", link.label);
       const path = window.ICONS && ICONS[link.icon];
@@ -1118,6 +1126,7 @@
       } else {
         btn.textContent = link.label.slice(0, 2).toUpperCase();
       }
+      if (link.text) btn.append(el("span", "", link.text));
       if (link.badge) btn.append(el("span", "social__badge", link.badge));
       btn.onclick = () => openExternal(link.url);
       nav.append(btn);
@@ -1246,6 +1255,9 @@
   // same, but everything works; &more=1 — «Подробнее» open; ?step=cleanup — the line before Windows asks at start.
   function previewTauri() {
     const q = new URLSearchParams(location.search);
+    // 01.12: ?lang=ru|en|es|pt-BR — window language; ?still=1 — animations at their end (screenshots of the look)
+    if (q.get("lang")) storageSet("lang", q.get("lang"));
+    if (q.get("still") === "1") document.documentElement.classList.add("still");
     let netCalls = 0;
     let signinOn = q.get("route") === "on";
     const card = q.get("card");
@@ -1267,6 +1279,8 @@
         serverName: "COLDZ", maxPlayers: 48, ownerEmail: "owner@example.com", version: "preview",
         fivemDownloadUrl: "https://fivem.net/", portableDownloadUrl: "https://github.com/Poopseeque/coldz-launcher/releases/latest",
         links: [
+          { icon: "discord", label: "Discord", url: "https://discord.gg/FUMCMhdNH7" },
+          { icon: "telegram", label: "Telegram", url: "https://t.me/coldz_gta5" },
           { icon: "vk", label: "ВКонтакте", url: "https://vk.ru/coldz_server" },
           { icon: "youtube", label: "YouTube", url: "https://youtube.com/@coldzgta5" },
           { icon: "tiktok", label: "TikTok", langs: ["ru", "es"], url: "https://www.tiktok.com/@coldz_gta5" },
@@ -1275,7 +1289,9 @@
           { icon: "instagram", label: "Instagram", langs: ["ru", "es"], url: "https://www.instagram.com/coldz_gta5_dayz/" },
           { icon: "instagram", label: "Instagram", langs: ["en"], url: "https://www.instagram.com/coldz_gta5_dayz_en/" },
           { icon: "instagram", label: "Instagram", langs: ["pt-BR"], url: "https://www.instagram.com/coldz_gta5_dayz_br/" },
-          { icon: "telegram", label: "Telegram", url: "" }
+          { icon: "facebook", label: "Facebook (English)", badge: "EN", url: "https://www.facebook.com/profile.php?id=61595536000990" },
+          { icon: "facebook", label: "Facebook (Português)", badge: "PT", url: "https://www.facebook.com/profile.php?id=61595611447942" },
+          { icon: "site", label: "coldz.vip", text: "coldz.vip", url: "https://coldz.vip" }
         ]
       },
       detect_fivem: { installed: q.get("fivem") !== "0" },

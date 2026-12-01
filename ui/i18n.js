@@ -5,6 +5,7 @@
 window.I18N = {
   ru: {
     lead: "Зима не кончится. Ищите тепло, еду и патроны, пока вас не нашли мёртвые или живые.",
+    tagline: "Базы и кланы|Зомби|Холод|Техника",
     play: "Играть",
     launching: "Запускаем FiveM…",
     launched: "FiveM запускается и подключится к COLDZ. Окно лаунчера можно закрыть.",
@@ -215,6 +216,7 @@ window.I18N = {
   },
   en: {
     lead: "Winter never ends. Find warmth, food and ammo before the dead or the living find you.",
+    tagline: "Bases & clans|Zombies|Cold|Vehicles",
     play: "Play",
     launching: "Starting FiveM…",
     launched: "FiveM is starting and will connect to COLDZ. You can close the launcher.",
@@ -413,6 +415,7 @@ window.I18N = {
   },
   es: {
     lead: "El invierno no termina. Busca calor, comida y munición antes de que te encuentren los muertos o los vivos.",
+    tagline: "Bases y clanes|Zombis|Frío|Vehículos",
     play: "Jugar",
     launching: "Iniciando FiveM…",
     launched: "FiveM se está iniciando y se conectará a COLDZ. Puedes cerrar el lanzador.",
@@ -611,6 +614,7 @@ window.I18N = {
   },
   "pt-BR": {
     lead: "O inverno não acaba. Encontre calor, comida e munição antes que os mortos ou os vivos encontrem você.",
+    tagline: "Bases e clãs|Zumbis|Frio|Veículos",
     play: "Jogar",
     launching: "Abrindo o FiveM…",
     launched: "O FiveM está abrindo e vai conectar ao COLDZ. Você pode fechar o launcher.",

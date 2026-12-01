@@ -3,6 +3,22 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.7.0
+
+- Новый вид лаунчера, как у афиши ALPHA 6.0: зимняя сцена у костра, чёрный и красный. Внизу кнопки Discord, Telegram, ВКонтакте и сайта coldz.vip.
+- EN: A new look, like the ALPHA 6.0 poster: the winter scene by the fire, black and red. At the bottom: Discord, Telegram, VK and the coldz.vip site.
+- ES: Un aspecto nuevo, como el cartel de ALPHA 6.0: la escena de invierno junto a la hoguera, negro y rojo. Abajo: Discord, Telegram, VK y la web coldz.vip.
+- PT-BR: Um visual novo, como o cartaz da ALPHA 6.0: a cena de inverno junto à fogueira, preto e vermelho. Embaixo: Discord, Telegram, VK e o site coldz.vip.
+- Зачем: Александр 30.11 оформил соцсети в стиле афиши 6.0 (E:/discord_profile) и хотел тот же стиль в лаунчере. Синий
+  (#1a2133) он отверг («дешёвый»): чёрный дымный, как на экране загрузки, а сцена с баннера в своих цветах в противовес.
+- Только вид, логика не тронута. `ui/assets/bg.jpg` — чистый кадр афиши (clean_A, 1920×1080). Логотип как в
+  `banner60/scripts/title.py`: Bahnschrift 300, разрядка, красное свечение, капли с шариком с O и D; красная черта и строка
+  «Базы и кланы • Зомби • Холод • Техника» (`i18n tagline`, 4 языка). Колонка «Играть» прокручивается, если всё сразу не влезает
+  (раньше логотип обрезался сверху).
+- Ссылки: Telegram t.me/coldz_gta5 включён, Discord и Telegram первыми, кнопка сайта с подписью (`Link.text`, значок `site`).
+  На окне уже 1080 значки меньше, сайт — кружок.
+- Предпросмотр в браузере: `?still=1` (анимации в конце, для кадров), `?lang=ru|en|es|pt-BR`.
+
 ## 0.6.1
 
 - Если FiveM не входит у вашего провайдера, «Играть» сама включает помощь со связью: Windows один раз спросит разрешение. Помогло, и лаунчер это запомнит.

@@ -7,13 +7,13 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Same look as the server loading screen (winter-server: resources/[z]/z_loadscreen): black, thin COLDZ
-       with a red pulse and blood drips, black cards with a thin line, dark-red accent. -->
+  <!-- 01.12 (0.7.0): the look of the ALPHA 6.0 poster and the social banners: the night snow scene, navy and blood red,
+       thin spaced COLDZ with a red glow and blood drips, a line of words split by red dots. -->
   <div class="bg" aria-hidden="true"></div>
   <div class="vignette" aria-hidden="true"></div>
 
   <header class="titlebar" data-tauri-drag-region>
-    <div class="titlebar__name" data-tauri-drag-region>COLDZ <span data-tauri-drag-region>LAUNCHER</span> <small id="version" data-tauri-drag-region></small></div>
+    <div class="titlebar__name" data-tauri-drag-region>COLDZ<i data-tauri-drag-region></i><span data-tauri-drag-region>LAUNCHER</span> <small id="version" data-tauri-drag-region></small></div>
     <div class="titlebar__tools">
       <select id="lang" aria-label="Language">
         <option value="ru">RU</option>
@@ -39,7 +39,12 @@
 
   <main class="layout">
     <section class="hero">
-      <h1 class="mark bleed" aria-label="COLDZ"><span style="--i:0">C</span><span class="drip" style="--i:1;--d:1.7s;--len:5.5">O</span><span style="--i:2">L</span><span class="drip" style="--i:3;--d:2.3s;--len:3.6">D</span><span style="--i:4">Z</span></h1>
+      <div class="brand">
+        <h1 class="mark bleed" aria-label="COLDZ"><span style="--i:0">C</span><span class="drip" style="--i:1;--d:1.7s;--len:5">O</span><span style="--i:2">L</span><span class="drip" style="--i:3;--d:2.3s;--len:3.1">D</span><span style="--i:4">Z</span></h1>
+        <div class="brand__bar"></div>
+        <!-- 01.12: like the banners, «БАЗЫ И КЛАНЫ • ЗОМБИ • ХОЛОД • ТЕХНИКА» (i18n "tagline", words split by |) -->
+        <p class="tagline" id="tagline"></p>
+      </div>
       <p class="lead" data-i18n="lead"></p>
 
       <div class="status" id="status" data-state="checking">
