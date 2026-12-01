@@ -100,6 +100,39 @@ pub const HOSTS: &[&str] = &[
     "discordmerch.com",
     "discordpartygames.com",
     "discord-attachments-uploads-prd.storage.googleapis.com",
+    // 0.7.5 (Александр 01.12: «добавить бы телегу»): домены Telegram из lists/list-general.txt выпуска 1.9.8b
+    "telegram.org",
+    "t.me",
+    "telegram.me",
+    "web.telegram.org",
+    "api.telegram.org",
+    "my.telegram.org",
+    "core.telegram.org",
+    "tdesktop.com",
+    "telegra.ph",
+    "telesco.pe",
+    "cdn-telegram.org",
+    "telegram-cdn.org",
+];
+
+/// 0.7.5: сети серверов Telegram (официальный список https://core.telegram.org/resources/cidr.txt, 01.12.2026). Приложение
+/// Telegram ходит к ним по адресу, без имени сайта, поэтому они дописываются в `ipset-all.txt`: к ним применяются те же части
+/// стратегии, что к остальным сетям из него.
+pub const TELEGRAM_NETS: &[&str] = &[
+    "91.108.56.0/22",
+    "91.108.4.0/22",
+    "91.108.8.0/22",
+    "91.108.16.0/22",
+    "91.108.12.0/22",
+    "149.154.160.0/20",
+    "91.105.192.0/23",
+    "91.108.20.0/22",
+    "185.76.151.0/24",
+    "2001:b28:f23d::/48",
+    "2001:b28:f23f::/48",
+    "2001:67c:4e8::/48",
+    "2001:b28:f23c::/48",
+    "2a0a:f280::/32",
 ];
 
 /// Имя в списке: строчные латинские буквы, цифры, точка, дефис; хотя бы одна точка.
@@ -276,7 +309,12 @@ pub fn write_lists(dir: &Path, extra_hosts: &[String], our_ips: &[std::net::IpAd
     w("hosts.txt", names.join("\n") + "\n")?;
     let orig = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.orig"))).map_err(|_| PrepareError::Bad);
     w("list-exclude.txt", orig("list-exclude.txt")?)?;
-    w("ipset-all.txt", orig("ipset-all.txt")?)?;
+    let mut all = orig("ipset-all.txt")?;
+    for net in TELEGRAM_NETS {
+        all.push_str(net);
+        all.push('\n');
+    }
+    w("ipset-all.txt", all)?;
     let mut ex = orig("ipset-exclude.txt")?;
     for ip in our_ips {
         ex.push_str(&format!("{ip}\n"));
@@ -693,6 +731,9 @@ mod tests {
         let hosts = std::fs::read_to_string(dir.join("hosts.txt")).unwrap();
         assert!(hosts.starts_with("cfx.re\n") && hosts.contains("extra.example.com") && !hosts.contains("BAD"));
         assert!(std::fs::read_to_string(dir.join("ipset-exclude.txt")).unwrap().ends_with("92.118.11.28\n"));
+        // 0.7.5: сети Telegram дописаны к полному ipset
+        let all = std::fs::read_to_string(dir.join("ipset-all.txt")).unwrap();
+        assert!(all.starts_with("23.192.0.0/11\n") && all.contains("149.154.160.0/20\n"));
         // повышенная копия принимает эти файлы
         let files = verified_files(&dir, &bins).unwrap();
         assert_eq!(files.len(), 1 + LISTS.len());
@@ -728,6 +769,8 @@ mod tests {
         assert_eq!(ZIP_SHA256.len(), 64);
         assert!(BINS.iter().all(|(_, s)| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())));
         assert!(HOSTS.iter().all(|h| valid_name(h)));
+        assert!(TELEGRAM_NETS.iter().all(|n| valid_net(n)));
+        assert!(HOSTS.contains(&"telegram.org") && HOSTS.contains(&"t.me"));
         assert!(ZIP_URL.starts_with("https://github.com/Flowseal/zapret-discord-youtube/releases/download/1.9.8b/"));
     }
 }

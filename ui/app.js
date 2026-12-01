@@ -461,21 +461,30 @@
     renderFivem();
   }
   async function setNetfix(on) {
+    if (on) netfixDeclined = false;
     try { netfix = (await invoke("netfix_set", { on })) || netfix; } catch (e) { console.warn("netfix:", e); }
     renderSettings();
   }
   // 0.7.3 (Александр 01.12): VPN и чужие «запреты» выгружаются перед нашей помощью, но сначала окно говорит, что именно
-  // (src-tauri/src/conflicts.rs). «Не спрашивать» — дальше без окна. Один запуск за раз: «Играть» и старт лаунчера ждут
-  // один и тот же.
+  // (src-tauri/src/conflicts.rs). Один запуск за раз: «Играть» и старт лаунчера ждут один и тот же.
+  // 0.7.5 (Александр 01.12: «окошко … перед запуском что ваш дискорд будет работать … чтобы человек не пытался свою
+  // запретку запустить … чтобы каждый раз напоминало»): окно перед каждым включением помощи, и когда выгружать нечего:
+  // FiveM и Discord работают через помощь COLDZ, пока открыт лаунчер, свои программы не нужны. «Больше не спрашивать» убрано.
+  // «Не сейчас» — до следующего запуска лаунчера не спрашиваем (снова — галочкой в «Настройках»).
   let netfixRunning = null;
+  let netfixDeclined = false;
   function startNetfix() {
     if (!netfixRunning) netfixRunning = runNetfix().finally(() => { netfixRunning = null; });
     return netfixRunning;
   }
   async function runNetfix() {
     try {
+      if (netfixDeclined) throw "declined";
       const found = (await invoke("netfix_conflicts").catch(() => [])) || [];
-      if (found.length && storageGet("netfixQuiet") !== "1" && !(await askConflicts(found))) throw "declined";
+      if (!(await askConflicts(found))) {
+        netfixDeclined = true;
+        throw "declined";
+      }
       netfix = (await invoke("netfix_start", { stopOthers: found.length > 0 })) || netfix;
       return null;
     } catch (e) {
@@ -494,12 +503,15 @@
         li.textContent = f.name + " (" + t(f.kind === "vpn" ? "conflict_vpn" : "conflict_other") + ")";
         list.appendChild(li);
       }
-      $("conflicts-quiet").checked = false;
+      const some = found.length > 0;
+      list.hidden = !some;
+      $("conflicts-text").textContent = t(some ? "conflicts_text" : "conflicts_none");
+      $("conflicts-note").hidden = !some;
+      $("btn-conflicts-go").textContent = t(some ? "conflicts_go" : "conflicts_go_plain");
       $("conflicts").hidden = false;
       $("btn-conflicts-go").focus();
       const done = (yes) => {
         $("conflicts").hidden = true;
-        if (yes && $("conflicts-quiet").checked) storageSet("netfixQuiet", "1");
         $("btn-conflicts-go").onclick = null;
         $("btn-conflicts-later").onclick = null;
         resolve(yes);

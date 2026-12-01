@@ -2794,7 +2794,7 @@ mod tests {
             "pref_netfix", "netfix_on", "netfix_waits", "netfix_external", "netfix_button", "netfix_download", "netfix_prompt",
             "launched_netfix", "netfix_cancelled", "netfix_network", "netfix_bad", "netfix_disk", "netfix_driver", "netfix_failed",
             "reset_open", "reset_title", "reset_text", "reset_license", "reset_do", "reset_busy", "reset_done", "reset_partly",
-            "reset_running", "reset_nothing", "netfix_declined", "conflicts_title", "conflicts_quiet", "conflicts_go", "conflicts_later", "conflict_other",
+            "reset_running", "reset_nothing", "netfix_declined", "conflicts_title", "conflicts_go", "conflicts_go_plain", "conflicts_later", "conflict_other",
         ];
         for key in keys {
             let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
@@ -2815,6 +2815,9 @@ mod tests {
         // 0.6.1: the sign-in or Cfx.re do not answer: the help first, by itself, then the check again, then the card or the COLDZ server
         assert!(at("NETFIX_TRIES.includes(netRes.plan)") < at("netRes = (await runNetCheck()) || netRes;"));
         assert!(at("netRes = (await runNetCheck()) || netRes;") < at("if (netStops(netRes))"));
+        // 0.7.5: the card comes before every start of the help (no «do not ask again»), also with nothing to turn off
+        assert!(!app.contains("netfixQuiet") && app.contains("conflicts_none") && app.contains("conflicts_go_plain"));
+        assert!(at("if (!(await askConflicts(found)))") < at("invoke(\"netfix_start\", { stopOthers"));
         assert!(at("if (netStops(netRes))") < at("const error = await connectVia();"));
         for plan in ["via", "noroute", "cfx", "via_bad"] {
             assert!(app.contains(&format!("\"{plan}\"")) && app[at("const NETFIX_TRIES")..].lines().next().unwrap().contains(plan), "{plan}");
@@ -2878,7 +2881,7 @@ mod tests {
             assert!(!low.contains("маршрут") && !low.contains("релей") && !low.contains("обход"), "{key}: {text}");
             // VPN: only in the connection card (docs/ПРАВИЛА.md)
             // 0.7.3 (Александр 01.12): и в предупреждении перед помощью со связью: что будет выгружено
-            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy", "conflicts_text", "conflicts_note", "conflict_vpn"].contains(key), "{key}: {text}");
+            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy", "conflicts_text", "conflicts_none", "conflicts_note", "conflict_vpn"].contains(key), "{key}: {text}");
             assert!(!low.contains("http"), "{key}: {text}");
         }
         // the required line of the FiveM license stays

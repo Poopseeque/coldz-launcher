@@ -3,7 +3,19 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.7.4
+## 0.7.5
+
+- Перед каждым включением помощи со связью лаунчер показывает окно: пока он открыт, FiveM, Discord и Telegram работают через помощь COLDZ, свои VPN и похожие программы не нужны. Если такие запущены, в окне видно, что выключится.
+- EN: Before connection help turns on, the launcher now always shows a window: while it is open, FiveM, Discord and Telegram work through the COLDZ help, no need for your own VPN or similar programs. If any are running, the window shows what will be turned off.
+- ES: Antes de activar la ayuda de conexión, el lanzador siempre muestra una ventana: mientras esté abierto, FiveM, Discord y Telegram funcionan con la ayuda de COLDZ, no hacen falta tu VPN ni programas parecidos. Si hay alguno abierto, la ventana muestra qué se apagará.
+- PT-BR: Antes de ligar a ajuda de conexão, o launcher sempre mostra uma janela: enquanto ele estiver aberto, FiveM, Discord e Telegram funcionam pela ajuda da COLDZ, não precisa da sua VPN nem de programas parecidos. Se algum estiver rodando, a janela mostra o que vai ser desligado.
+- Зачем: Александр 01.12: «окошко … перед запуском что ваш дискорд будет работать … чтобы человек не пытался свою запретку
+  запустить … чтобы каждый раз напоминало»; «добавить бы телегу».
+- `app.js runNetfix`: окно перед каждым включением, и когда выгружать нечего (`conflicts_none`, кнопка «Включить помощь»);
+  «Больше не спрашивать» убрано; «Не сейчас» — до следующего запуска лаунчера или галочки в «Настройках».
+- `zapret.rs`: домены Telegram из `list-general.txt` в `hosts.txt`, сети Telegram (`TELEGRAM_NETS`, официальный
+  `core.telegram.org/resources/cidr.txt`) дописываются к `ipset-all.txt`.
+
 
 - «Играть» больше не показывает окно «Выберите приложение» для ссылки fivem и не роняет FiveM с ошибкой «launched directly from the shell»: FiveM запускает сама Windows.
 - EN: Play no longer shows the "Choose an app" window for the fivem link and no longer crashes FiveM with "launched directly from the shell": Windows itself starts FiveM.
