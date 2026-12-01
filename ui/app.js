@@ -1277,7 +1277,7 @@
         serverName: "COLDZ", maxPlayers: 48, ownerEmail: "owner@example.com", version: "preview",
         fivemDownloadUrl: "https://fivem.net/", portableDownloadUrl: "https://github.com/Poopseeque/coldz-launcher/releases/latest",
         links: [
-          { icon: "discord", label: "Discord", url: "https://discord.gg/FUMCMhdNH7" },
+          { icon: "discord", label: "Discord", url: "https://discord.gg/coldzvip" },
           { icon: "telegram", label: "Telegram", url: "https://t.me/coldz_gta5" },
           { icon: "vk", label: "ВКонтакте", url: "https://vk.ru/coldz_server" },
           { icon: "youtube", label: "YouTube", url: "https://youtube.com/@coldzgta5" },

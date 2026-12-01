@@ -147,7 +147,7 @@ release\<версия>\latest.json                            ← для авт�
   "pinned": false,
   "title": { "ru": "Вайп 1 декабря", "en": "Wipe on December 1", "es": "Wipe el 1 de diciembre", "pt-BR": "Wipe em 1º de dezembro" },
   "body":  { "ru": "Текст новости…", "en": "News text…" },
-  "url": "https://discord.gg/FUMCMhdNH7",
+  "url": "https://discord.gg/coldzvip",
   "image": "https://…/картинка.jpg"
 }
 ```
