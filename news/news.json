@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.6.0",
+      "date": "2026-11-30",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.6.0",
+        "en": "Launcher 0.6.0",
+        "es": "Lanzador 0.6.0",
+        "pt-BR": "Launcher 0.6.0"
+      },
+      "body": {
+        "ru": "В «Настройках» (шестерёнка вверху) две новые вещи.\n\n• Помощь со связью с FiveM. Включите, если FiveM не входит или пишет «Failed to connect». Перед «Играть» лаунчер один раз скачает файлы для связи, Windows спросит разрешение: нажмите «Да». Работает, пока открыт лаунчер.\n• Удалить FiveM. Если FiveM запомнил чужую GTA и не пускает с другой, или FiveM сломался: лаунчер удалит его начисто. Галочка «Сбросить и сохранённую лицензию GTA» нужна, чтобы войти с другой GTA. Потом перезагрузите компьютер и поставьте FiveM заново.\n\nСпасибо игрокам, которые подсказали оба способа.",
+        "en": "Two new things in Settings (the gear at the top).\n\n• FiveM connection help. Turn it on if FiveM does not sign in or says \"Failed to connect\". Before Play the launcher downloads the connection files once and Windows asks for permission: press \"Yes\". It works while the launcher is open.\n• Remove FiveM. If FiveM remembers someone else's GTA and will not let you in with another one, or FiveM is broken: the launcher removes it completely. Tick \"Also reset the saved GTA license\" to sign in with another GTA. Then restart the PC and install FiveM again.\n\nThanks to the players who suggested both.",
+        "es": "Dos novedades en Ajustes (el engranaje de arriba).\n\n• Ayuda de conexión con FiveM. Actívala si FiveM no inicia sesión o dice «Failed to connect». Antes de Jugar el lanzador descarga una vez los archivos de conexión y Windows pide permiso: pulsa «Sí». Funciona mientras el lanzador esté abierto.\n• Eliminar FiveM. Si FiveM recuerda el GTA de otra persona y no te deja entrar con otro, o FiveM está roto: el lanzador lo elimina por completo. Marca «Restablecer también la licencia de GTA guardada» para entrar con otro GTA. Después reinicia el PC e instala FiveM de nuevo.\n\nGracias a los jugadores que propusieron ambas cosas.",
+        "pt-BR": "Duas novidades em Configurações (a engrenagem no topo).\n\n• Ajuda de conexão com o FiveM. Ative se o FiveM não faz login ou mostra «Failed to connect». Antes de Jogar o launcher baixa uma vez os arquivos de conexão e o Windows pede permissão: clique em «Sim». Funciona enquanto o launcher estiver aberto.\n• Remover o FiveM. Se o FiveM lembra o GTA de outra pessoa e não deixa entrar com outro, ou o FiveM está quebrado: o launcher o remove por completo. Marque «Redefinir também a licença do GTA salva» para entrar com outro GTA. Depois reinicie o PC e instale o FiveM de novo.\n\nObrigado aos jogadores que sugeriram as duas coisas."
+      }
+    },
+    {
       "id": "update-2026-11-28-alpha999",
       "date": "2026-11-28",
       "pinned": false,
@@ -742,5 +759,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-11-30T12:50:03Z"
+  "signedAt": "2026-12-01T01:20:11Z"
 }
