@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.7.5",
+      "date": "2026-12-01",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.7.5",
+        "en": "Launcher 0.7.5",
+        "es": "Lanzador 0.7.5",
+        "pt-BR": "Launcher 0.7.5"
+      },
+      "body": {
+        "ru": "Пока открыт лаунчер с помощью со связью, через неё работают FiveM, Discord и Telegram: свои VPN и похожие программы включать не нужно, они мешают друг другу. Перед каждым включением лаунчер напоминает об этом в окне и показывает, что выключит, если у вас что-то такое запущено. Лаунчер обновится сам.",
+        "en": "While the launcher with connection help is open, FiveM, Discord and Telegram work through it: no need to turn on your own VPN or similar programs, they get in each other's way. Before each start the launcher reminds you in a window and shows what it will turn off if something like that is running. The launcher updates itself.",
+        "es": "Mientras el lanzador con la ayuda de conexión esté abierto, FiveM, Discord y Telegram funcionan a través de ella: no hace falta encender tu VPN ni programas parecidos, se estorban entre sí. Antes de cada inicio el lanzador lo recuerda en una ventana y muestra qué apagará si tienes algo así abierto. El lanzador se actualiza solo.",
+        "pt-BR": "Enquanto o launcher com a ajuda de conexão estiver aberto, FiveM, Discord e Telegram funcionam por ela: não precisa ligar sua VPN nem programas parecidos, eles atrapalham um ao outro. Antes de cada início o launcher lembra disso numa janela e mostra o que vai desligar se algo assim estiver rodando. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.7.4",
       "date": "2026-12-01",
       "pinned": false,
@@ -827,5 +844,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T14:33:07Z"
+  "signedAt": "2026-12-01T14:54:02Z"
 }
