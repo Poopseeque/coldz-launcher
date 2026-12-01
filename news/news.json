@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.6.1",
+      "date": "2026-12-01",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.6.1",
+        "en": "Launcher 0.6.1",
+        "es": "Lanzador 0.6.1",
+        "pt-BR": "Launcher 0.6.1"
+      },
+      "body": {
+        "ru": "Если FiveM не входит у вашего провайдера, «Играть» теперь сама включает помощь со связью: Windows один раз спросит разрешение, нажмите «Да». Если помогло, лаунчер это запомнит и в следующий раз включит её сразу. Галочку в «Настройках» искать не нужно. Лаунчер обновится сам.",
+        "en": "If FiveM does not sign in through your provider, Play now turns on the connection help by itself: Windows asks for permission once, press \"Yes\". If it helps, the launcher remembers it and turns it on right away next time. No need to look for the box in Settings. The launcher updates itself.",
+        "es": "Si FiveM no inicia sesión con tu proveedor, Jugar ahora activa sola la ayuda de conexión: Windows pide permiso una vez, pulsa «Sí». Si ayuda, el lanzador lo recuerda y la activa enseguida la próxima vez. No hace falta buscar la casilla en Ajustes. El lanzador se actualiza solo.",
+        "pt-BR": "Se o FiveM não faz login no seu provedor, Jogar agora liga sozinho a ajuda de conexão: o Windows pede permissão uma vez, clique em «Sim». Se ajudar, o launcher lembra e liga logo da próxima vez. Não precisa procurar a caixa em Configurações. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.6.0",
       "date": "2026-11-30",
       "pinned": false,
@@ -759,5 +776,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T01:20:11Z"
+  "signedAt": "2026-12-01T02:38:24Z"
 }
