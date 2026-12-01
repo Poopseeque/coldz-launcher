@@ -3,6 +3,15 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.7.2
+
+- Кнопка Discord ведёт на постоянную ссылку discord.gg/coldzvip.
+- EN: The Discord button opens the permanent link discord.gg/coldzvip.
+- ES: El botón de Discord abre el enlace permanente discord.gg/coldzvip.
+- PT-BR: O botão do Discord abre o link permanente discord.gg/coldzvip.
+- Зачем: Александр 01.12 купил постоянную ссылку Discord (раньше FUMCMhdNH7 / wuR2Fpdbju). Только ссылка в
+  `launcher.config.json` (вшита в программу) и превью `ui/app.js`; логика не тронута.
+
 ## 0.7.1
 
 (0.7.0 не выпускалась: тег v0.7.0 остался без выпуска, до правки ника.)
