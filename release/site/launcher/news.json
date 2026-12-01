@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.7.4",
+      "date": "2026-12-01",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.7.4",
+        "en": "Launcher 0.7.4",
+        "es": "Lanzador 0.7.4",
+        "pt-BR": "Launcher 0.7.4"
+      },
+      "body": {
+        "ru": "Если на «Играть» Windows спрашивала, каким приложением открыть ссылку fivem, или FiveM падал с ошибкой «This application should be launched directly from the shell», это исправлено: теперь FiveM запускает сама Windows, без окна выбора. Так бывало, если на компьютере стоит клиент другого проекта. Лаунчер обновится сам.",
+        "en": "If Windows asked which app should open the fivem link when you pressed Play, or FiveM crashed with \"This application should be launched directly from the shell\", that is fixed: Windows itself now starts FiveM, with no choice window. It happened when another project's client was installed. The launcher updates itself.",
+        "es": "Si al pulsar Jugar Windows preguntaba con qué aplicación abrir el enlace fivem, o FiveM se cerraba con «This application should be launched directly from the shell», ya está arreglado: ahora Windows inicia FiveM, sin ventana de elección. Pasaba si había instalado el cliente de otro proyecto. El lanzador se actualiza solo.",
+        "pt-BR": "Se ao clicar em Jogar o Windows perguntava com qual aplicativo abrir o link fivem, ou o FiveM fechava com «This application should be launched directly from the shell», isso foi corrigido: agora o próprio Windows inicia o FiveM, sem janela de escolha. Acontecia quando havia o cliente de outro projeto instalado. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.7.3",
       "date": "2026-12-01",
       "pinned": false,
@@ -810,5 +827,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T14:07:13Z"
+  "signedAt": "2026-12-01T14:33:07Z"
 }
