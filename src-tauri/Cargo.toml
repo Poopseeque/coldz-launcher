@@ -1,6 +1,6 @@
 [package]
 name = "coldz-launcher"
-version = "0.7.3"
+version = "0.7.4"
 description = "COLDZ launcher: starts FiveM and connects to the COLDZ server"
 authors = ["COLDZ"]
 edition = "2021"
@@ -42,6 +42,8 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 tokio = { version = "1", features = ["rt", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
+# 0.7.4 (shellrun.rs): the desktop shell starts FiveM (IShellDispatch2::ShellExecute). The same version Tauri already has.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.55"
 # FiveM already running? (running.rs: process list, visible windows, close stuck FiveM). 0.59 is already in the tree.
 # 0.3.2 (fivem.rs): Desktop, Downloads and Start menu folders (UI_Shell, System_Com), the "Choose FiveM.exe" dialog

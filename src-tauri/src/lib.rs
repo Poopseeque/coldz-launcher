@@ -29,6 +29,7 @@ mod nick;
 mod reset;
 mod route;
 mod running;
+mod shellrun;
 mod signin;
 mod startup;
 mod storage;
@@ -872,6 +873,23 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     // at the FiveM.exe found above first (fivem.rs ensure_link_handler); could not — skip explorer, start FiveM.exe.
     #[cfg(windows)]
     {
+        // 0.7.4 (01.12.2026, a player: Windows asked «DISTRICT 9 RP or FiveM?» for the fivem:// link, FiveM started from
+        // that picker died with «launched directly from the shell»): the desktop shell itself runs `FiveM.exe "<link>"`,
+        // exactly what the fivem:// handler does, so no picker and no foreign registration can get in (shellrun.rs). Only
+        // when the shell cannot — the link to explorer.exe as before.
+        match shellrun::run_via_shell(&exe, &shellrun::link_arg(&url)) {
+            Ok(()) => {
+                if let Some(log) = search_log_path(&app) {
+                    fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
+                }
+                return Ok(PlayResult { action, build });
+            }
+            Err(why) => {
+                if let Some(log) = search_log_path(&app) {
+                    fivem::write_log(&log, "«Играть»: через оболочку не вышло, отдаём ссылку explorer.exe", &[why]);
+                }
+            }
+        }
         let (handler_ok, lines) = fivem::ensure_link_handler(&exe);
         if !lines.is_empty() {
             if let Some(log) = search_log_path(&app) {

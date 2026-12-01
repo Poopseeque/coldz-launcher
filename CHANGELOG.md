@@ -3,7 +3,20 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.7.3
+## 0.7.4
+
+- «Играть» больше не показывает окно «Выберите приложение» для ссылки fivem и не роняет FiveM с ошибкой «launched directly from the shell»: FiveM запускает сама Windows.
+- EN: Play no longer shows the "Choose an app" window for the fivem link and no longer crashes FiveM with "launched directly from the shell": Windows itself starts FiveM.
+- ES: Jugar ya no muestra la ventana «Elige una aplicación» para el enlace fivem ni tumba FiveM con «launched directly from the shell»: Windows inicia FiveM.
+- PT-BR: Jogar não mostra mais a janela «Escolha um aplicativo» para o link fivem nem derruba o FiveM com «launched directly from the shell»: o próprio Windows inicia o FiveM.
+- Зачем: игрок 01.12: на «Играть» Windows спросила «DISTRICT 9 RP или FiveM?» (установщик District 9 зарегистрировал
+  свой клиент на `fivem://`), выбрал FiveM — дамп `adhesive.dll+DB64BF` «This application should be launched directly from
+  the shell or a web browser»: FiveM запустило окно выбора (OpenWith.exe), а не оболочка.
+- `shellrun.rs`: explorer рабочего стола сам выполняет `FiveM.exe "fivem://connect/…"` (`IShellWindows::FindWindowSW` →
+  `IShellDispatch2::ShellExecute`, как обработчик ссылки). Родитель FiveM — оболочка, окна выбора нет, чужая регистрация
+  ссылки не мешает; работает и у лаунчера, запущенного от имени администратора. Не вышло — как раньше, ссылка explorer.exe.
+- Тест `shell_is_the_parent` (ручной, `--ignored`): на этом ПК родитель запущенного так процесса — explorer.exe.
+
 
 - Помощь со связью теперь включается сразу при запуске лаунчера и работает и для Discord. Если у вас запущен VPN или похожая программа, лаунчер сначала покажет, что выключит, и вернёт их службы, когда вы его закроете.
 - EN: Connection help now turns on right when the launcher starts and works for Discord too. If a VPN or a similar program is running, the launcher first shows what it will turn off and starts their services again when you close it.
