@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.7.1",
+      "date": "2026-12-01",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.7.1: новый вид",
+        "en": "Launcher 0.7.1: a new look",
+        "es": "Lanzador 0.7.1: un aspecto nuevo",
+        "pt-BR": "Launcher 0.7.1: visual novo"
+      },
+      "body": {
+        "ru": "Лаунчер теперь в стиле афиши ALPHA 6.0: зимняя сцена у костра, чёрный и красный. Внизу кнопки наших соцсетей: Discord, Telegram, ВКонтакте и сайт coldz.vip. Поле ника подписано понятнее: впишите туда ник, и на сервере вы будете под ним. Лаунчер обновится сам.",
+        "en": "The launcher now looks like the ALPHA 6.0 poster: the winter scene by the fire, black and red. At the bottom are our socials: Discord, Telegram, VK and the coldz.vip site. The nickname field is clearer: type your nickname there and the server will use it. The launcher updates itself.",
+        "es": "El lanzador ahora tiene el estilo del cartel de ALPHA 6.0: la escena de invierno junto a la hoguera, negro y rojo. Abajo están nuestras redes: Discord, Telegram, VK y la web coldz.vip. El campo del apodo es más claro: escribe ahí tu apodo y el servidor lo usará. El lanzador se actualiza solo.",
+        "pt-BR": "O launcher agora tem o estilo do cartaz da ALPHA 6.0: a cena de inverno junto à fogueira, preto e vermelho. Embaixo estão nossas redes: Discord, Telegram, VK e o site coldz.vip. O campo do apelido ficou mais claro: digite seu apelido ali e o servidor vai usá-lo. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.6.1",
       "date": "2026-12-01",
       "pinned": false,
@@ -776,5 +793,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T02:38:24Z"
+  "signedAt": "2026-12-01T04:53:29Z"
 }
