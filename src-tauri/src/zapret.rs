@@ -47,6 +47,8 @@ pub const BINS: &[(&str, &str)] = &[
     ("quic_initial_www_google_com.bin", "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a"),
     ("tls_clienthello_www_google_com.bin", "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c"),
     ("tls_clienthello_max_ru.bin", "4ee0870abe0a0128600b0095189987ba1d210dae8bf963bc725aff49cf922624"),
+    // 0.7.3: образец для голоса Discord (как в «general (ALT)»)
+    ("quic_initial_dbankcloud_ru.bin", "f7a1c1cffc8f65bd47412b7ca5588653d21eec916bb79203c9914890a62874df"),
 ];
 
 /// Списки на диске: (имя, что в нём: имена или адреса, предел размера).
@@ -73,6 +75,31 @@ pub const HOSTS: &[&str] = &[
     "rockstargames.com",
     "rsg.sc",
     "gamedownloads-rockstargames-com.akamaized.net",
+    // 0.7.3 (Александр 01.12: свой «запрет» игрока выгружается, Discord должен работать и через наш): домены Discord из
+    // lists/list-general.txt выпуска 1.9.8b
+    "discord.com",
+    "discord.gg",
+    "discord.app",
+    "discord.co",
+    "discord.dev",
+    "discord.gift",
+    "discord.gifts",
+    "discord.media",
+    "discord.new",
+    "discord.store",
+    "discord.status",
+    "discord.design",
+    "discordapp.com",
+    "discordapp.net",
+    "discordcdn.com",
+    "discordstatus.com",
+    "discord-activities.com",
+    "discordactivities.com",
+    "discordsays.com",
+    "discordsez.com",
+    "discordmerch.com",
+    "discordpartygames.com",
+    "discord-attachments-uploads-prd.storage.googleapis.com",
 ];
 
 /// Имя в списке: строчные латинские буквы, цифры, точка, дефис; хотя бы одна точка.
@@ -135,9 +162,17 @@ pub fn args(dir: &Path) -> Vec<String> {
     let tls = |name: &str| format!("--dpi-desync-fake-tls={}", f(name));
     let http = format!("--dpi-desync-fake-http={}", f("tls_clienthello_max_ru.bin"));
     let split = ["--dpi-desync=fake,fakedsplit", "--dpi-desync-repeats=6", "--dpi-desync-fooling=ts", "--dpi-desync-fakedsplit-pattern=0x00"];
-    let mut a: Vec<String> = vec!["--wf-tcp=80,443,1024-65535".into(), "--wf-udp=443".into()];
+    let mut a: Vec<String> = vec!["--wf-tcp=80,443,1024-65535".into(), "--wf-udp=443,19294-19344,50000-50100".into()];
     // 1. QUIC к нашим именам
     a.extend(["--filter-udp=443".into(), hosts.clone(), lx.clone(), ix.clone(), "--dpi-desync=fake".into(), "--dpi-desync-repeats=6".into(), quic.clone(), "--new".into()]);
+    // 1а. 0.7.3: голос Discord (как в «general (ALT)»)
+    let dbank = f("quic_initial_dbankcloud_ru.bin");
+    a.extend(["--filter-udp=19294-19344,50000-50100".into(), "--filter-l7=discord,stun".into(), "--dpi-desync=fake".into()]);
+    a.extend([format!("--dpi-desync-fake-discord={dbank}"), format!("--dpi-desync-fake-stun={dbank}"), "--dpi-desync-repeats=6".into(), "--new".into()]);
+    // 1б. 0.7.3: медиасерверы Discord на своих портах
+    a.extend(["--filter-tcp=2053,2083,2087,2096,8443".into(), "--hostlist-domains=discord.media".into()]);
+    a.extend(split.iter().map(|s| s.to_string()));
+    a.extend([tls("tls_clienthello_www_google_com.bin"), "--new".into()]);
     // 2. TLS/HTTP к нашим именам
     a.extend(["--filter-tcp=80,443".into(), hosts, lx.clone(), ix.clone()]);
     a.extend(split.iter().map(|s| s.to_string()));
@@ -384,18 +419,23 @@ pub fn log_tail(max: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(max)..].to_vec()
 }
 
-/// `--coldz-net <папка> --coldz-watch <pid> <created> <name>` (main.rs).
+/// `--coldz-net <папка> --coldz-watch <pid> <created> <name> [--stop-others]` (main.rs). 0.7.3: с `--stop-others` копия
+/// сначала выгружает VPN и чужие «запреты» из вшитого списка (conflicts.rs) и запускает их службы обратно в конце.
 pub fn net_main(args: &[String]) -> i32 {
     let [src, flag, rest @ ..] = args else { return code::ARGS };
     if flag != "--coldz-watch" {
         return code::ARGS;
     }
     let Some(watch) = crate::hosts::Watch::parse(rest) else { return code::ARGS };
+    let stop_others = rest.get(3).map(String::as_str) == Some("--stop-others");
+    if rest.len() > 3 && !stop_others {
+        return code::ARGS;
+    }
     #[cfg(windows)]
-    return win::guard(Path::new(src), &watch);
+    return win::guard(Path::new(src), &watch, stop_others);
     #[cfg(not(windows))]
     {
-        let _ = (src, watch);
+        let _ = (src, watch, stop_others);
         code::ARGS
     }
 }
@@ -404,7 +444,7 @@ pub fn net_main(args: &[String]) -> i32 {
 pub use win::request;
 
 #[cfg(not(windows))]
-pub fn request(_src: &Path, _owner: isize) -> Result<Option<crate::hosts::Helper>, crate::hosts::Refused> {
+pub fn request(_src: &Path, _owner: isize, _stop_others: bool) -> Result<Option<crate::hosts::Helper>, crate::hosts::Refused> {
     Err(crate::hosts::Refused::Failed)
 }
 
@@ -448,7 +488,7 @@ mod win {
         }
     }
 
-    pub(super) fn guard(src: &Path, watch: &Watch) -> i32 {
+    pub(super) fn guard(src: &Path, watch: &Watch, stop_others: bool) -> i32 {
         let launcher = match launcher(watch) {
             Asked::Launcher(h) => Some(h),
             // подтвердил другой пользователь Windows: за его процессом не уследить, ждём «stop» и конец winws
@@ -458,18 +498,30 @@ mod win {
         let ready = open_event(&watch.event("ready"), EVENT_MODIFY_STATE);
         let stop = open_event(&watch.event("stop"), SYNCHRONIZATION_SYNCHRONIZE);
         let (Some(ready), Some(stop)) = (ready, stop) else { return code::GONE };
+        // 0.7.3: VPN и чужие «запреты» (игрок согласился в окне): найти заново по вшитому списку, выгрузить
+        let restore = if stop_others {
+            let r = crate::conflicts::stop_all(&crate::conflicts::find());
+            std::thread::sleep(Duration::from_millis(1000));
+            r
+        } else {
+            Vec::new()
+        };
+        let back = |code: i32| {
+            crate::conflicts::restore_all(&restore);
+            code
+        };
         if winws_running() {
-            return code::ALREADY;
+            return back(code::ALREADY);
         }
         let files = match verified_files(src, BINS) {
             Ok(f) => f,
-            Err(c) => return c,
+            Err(c) => return back(c),
         };
         let dir = run_dir();
         if let Err(c) = install(&dir, &files) {
-            return c;
+            return back(c);
         }
-        let Some(job) = kill_on_close_job() else { return code::COPY };
+        let Some(job) = kill_on_close_job() else { return back(code::COPY) };
         let log = std::fs::File::create(dir.join("winws.log")).ok();
         let mut cmd = std::process::Command::new(dir.join("winws.exe"));
         cmd.args(args(&dir)).current_dir(&dir).creation_flags(CREATE_NO_WINDOW).stdin(std::process::Stdio::null());
@@ -481,11 +533,11 @@ mod win {
                 cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             }
         }
-        let Ok(mut child) = cmd.spawn() else { return code::WINWS_DIED };
+        let Ok(mut child) = cmd.spawn() else { return back(code::WINWS_DIED) };
         unsafe { AssignProcessToJobObject(raw(&job), child.as_raw_handle() as HANDLE) };
         std::thread::sleep(SETTLE);
         if !matches!(child.try_wait(), Ok(None)) {
-            return code::WINWS_DIED;
+            return back(code::WINWS_DIED);
         }
         unsafe { SetEvent(raw(&ready)) };
         let winws = child.as_raw_handle() as HANDLE;
@@ -497,15 +549,17 @@ mod win {
         let _ = child.kill();
         let _ = child.wait();
         drop(job);
-        code::OK
+        // 0.7.3: что выгрузили при включении (свой zapret игрока, службы VPN) — обратно
+        back(code::OK)
     }
 
     /// Запускает повышенную копию (один запрос Windows) и ждёт, пока winws заработает. Ok(Some) — копия осталась и снимет
     /// winws сама; Ok(None) не бывает (копия без слежки тоже ждёт «stop»). Err: Cancelled — «Нет» на запросе; Failed —
     /// копия завершилась с ошибкой (код — в `last_code`).
-    pub fn request(src: &Path, owner: isize) -> Result<Option<Helper>, Refused> {
+    pub fn request(src: &Path, owner: isize, stop_others: bool) -> Result<Option<Helper>, Refused> {
         let ask = Ask::new()?;
-        let process = start_elevated(&format!("--coldz-net \"{}\" {}", src.display(), ask.watch.args()), owner)?;
+        let tail = if stop_others { " --stop-others" } else { "" };
+        let process = start_elevated(&format!("--coldz-net \"{}\" {}{tail}", src.display(), ask.watch.args()), owner)?;
         let h = raw(&process);
         let out = ask.wait(process, READY_TIMEOUT);
         if out.is_err() {
@@ -569,7 +623,7 @@ mod tests {
         let dir = Path::new("C:\\Program Files\\COLDZ\\net-1.9.8b");
         let a = args(dir);
         assert_eq!(a[0], "--wf-tcp=80,443,1024-65535");
-        assert_eq!(a.iter().filter(|x| *x == "--new").count(), 4);
+        assert_eq!(a.iter().filter(|x| *x == "--new").count(), 6);
         for x in a.iter().filter(|x| k_is_file(x)) {
             let path = x.split_once('=').unwrap().1;
             let p = Path::new(path);
@@ -577,8 +631,10 @@ mod tests {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
             assert!(BINS.iter().any(|b| b.0 == name) || LISTS.iter().any(|l| l.0 == name), "{x}");
         }
-        // ни Discord, ни Google, ни игровых UDP-портов
-        assert!(!a.iter().any(|x| x.contains("discord") || x.contains("list-google") || x.contains("19294") || x.contains("50000")));
+        // 0.7.3: Discord есть (голос и медиа), Google нет
+        assert!(a.iter().any(|x| x == "--filter-l7=discord,stun") && a.iter().any(|x| x == "--hostlist-domains=discord.media"));
+        assert!(!a.iter().any(|x| x.contains("list-google")));
+        assert!(HOSTS.contains(&"discord.com") && HOSTS.contains(&"discord.gg"));
     }
 
     fn k_is_file(x: &str) -> bool {
