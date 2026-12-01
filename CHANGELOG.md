@@ -3,6 +3,19 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.6.1
+
+- Если FiveM не входит у вашего провайдера, «Играть» сама включает помощь со связью: Windows один раз спросит разрешение. Помогло, и лаунчер это запомнит.
+- EN: If FiveM does not sign in through your provider, Play turns on the connection help by itself: Windows asks for permission once. If it helps, the launcher remembers it.
+- ES: Si FiveM no inicia sesión con tu proveedor, Jugar activa sola la ayuda de conexión: Windows pide permiso una vez. Si ayuda, el lanzador lo recuerda.
+- PT-BR: Se o FiveM não faz login no seu provedor, Jogar liga sozinho a ajuda de conexão: o Windows pede permissão uma vez. Se ajudar, o launcher lembra.
+- Зачем: Александр 01.12 после разбора District 9 («вот это сделаем»): галочку в «Настройках» находят не все.
+- `app.js play`: проверка дала план `via`, `noroute`, `cfx` или `via_bad`, помощь не работает, FiveM не открыт: сначала
+  `netfix_start` (один раз за запуск лаунчера), потом проверка заново. Прошла (`go`): галочка ставится сама, дальше помощь
+  включается до проверки. План стал другим (Cfx.re отвечает, вход ещё нет): помощь остаётся, дальше вход через сервер COLDZ.
+  Тот же план: помощь выключается, всё идёт как в 0.6.0. Отказ на запросе: строка под кнопкой, «Играть» продолжает.
+- Тест `netfix_and_reset_in_the_window`: порядок «помощь, проверка заново, карточка, вход через сервер COLDZ».
+
 ## 0.6.0
 
 - В «Настройках» две новые вещи: «Помощь со связью с FiveM», если FiveM не входит у вашего провайдера, и «Удалить FiveM», если FiveM запомнил чужую GTA или сломался.

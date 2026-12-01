@@ -2772,6 +2772,13 @@ mod tests {
         let at = |what: &str| app.find(what).unwrap_or_else(|| panic!("{what}"));
         assert!(at("netfixError = await startNetfix();") < at("const netCheck = without"));
         assert!(at("netfixError = await startNetfix();") < at("await invoke(\"play\")"));
+        // 0.6.1: the sign-in or Cfx.re do not answer: the help first, by itself, then the check again, then the card or the COLDZ server
+        assert!(at("NETFIX_TRIES.includes(netRes.plan)") < at("netRes = (await runNetCheck()) || netRes;"));
+        assert!(at("netRes = (await runNetCheck()) || netRes;") < at("if (netStops(netRes))"));
+        assert!(at("if (netStops(netRes))") < at("const error = await connectVia();"));
+        for plan in ["via", "noroute", "cfx", "via_bad"] {
+            assert!(app.contains(&format!("\"{plan}\"")) && app[at("const NETFIX_TRIES")..].lines().next().unwrap().contains(plan), "{plan}");
+        }
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.

@@ -445,6 +445,9 @@
   // the launcher closes. A failure never stops «Играть»: FiveM starts as usual and the line says what happened.
   let netfix = { enabled: false, active: false, external: false, ready: false };
   let netfixStep = null;   // null | "download" | "prompt" (src-tauri/src/lib.rs `netfix-step`)
+  // 0.6.1: the plans of the check that «Играть» first tries to fix with it, by itself; once per launcher run
+  const NETFIX_TRIES = ["via", "noroute", "cfx", "via_bad"];
+  let netfixTried = false;
   const NETFIX_ERRORS = { network: "netfix_network", bad: "netfix_bad", disk: "netfix_disk", cancelled: "netfix_cancelled", driver: "netfix_driver" };
   function onNetfixStep(step) {
     netfixStep = ["download", "prompt"].includes(step) ? step : null;
@@ -827,12 +830,34 @@
     // then sets it in FiveM's CitizenFX.ini before FiveM starts (only while FiveM is not running).
     $("nick").value = checked.nick;
     const buildAsk = invoke("game_build").catch(() => null);
-    const [nickOk, netRes, build] = await Promise.all([without ? true : sendNick(checked.nick), netCheck, buildAsk]);
+    let [nickOk, netRes, build] = await Promise.all([without ? true : sendNick(checked.nick), netCheck, buildAsk]);
     renderNick();
     if (!nickOk) {
       release(0);
       $("nick").focus();
       return;
+    }
+    // 0.6.1) The sign-in or Cfx.re do not answer at the provider: the help with the connection first, by itself (one Windows
+    // prompt, the files once), then the check again. Once per launcher run, not for a FiveM that is open already. It helped
+    // (the check passes): remembered, next «Играть» starts it before the check. The plan got better (Cfx.re answers, only the
+    // sign-in still needs the COLDZ server): it stays on. No better: it goes off again and the old way goes on.
+    if (!without && netRes && NETFIX_TRIES.includes(netRes.plan) && !netfix.active && !netfixTried
+        && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
+      netfixTried = true;
+      label.textContent = t("netfix_button");
+      const before = netRes.plan;
+      const err = await startNetfix();
+      if (err) {
+        netfixError = err;
+      } else {
+        label.textContent = t("net_checking_short");
+        netRes = (await runNetCheck()) || netRes;
+        if (netRes.plan === "go") {
+          if (!netfix.enabled) await setNetfix(true);
+        } else if (netRes.plan === before && !netfix.external) {
+          try { netfix = (await invoke("netfix_stop")) || netfix; } catch { /* it goes with the launcher anyway */ }
+        }
+      }
     }
     // FiveM would hang or fail, and the launcher cannot help it: say whose problem it is (one button, «Играть без этого»).
     if (netStops(netRes)) {
