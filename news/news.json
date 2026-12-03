@@ -139,9 +139,26 @@
   ],
   "items": [
     {
+      "id": "update-2026-12-03-beta10",
+      "date": "2026-12-03",
+      "pinned": true,
+      "title": {
+        "ru": "BETA 1.0: стройка, экзоскелет и новые базы",
+        "en": "BETA 1.0: building, exoskeleton and new bases",
+        "es": "BETA 1.0: construcción, exoesqueleto y bases nuevas",
+        "pt-BR": "BETA 1.0: construção, exoesqueleto e bases novas"
+      },
+      "body": {
+        "ru": "BETA 1.0 на сервере: стройка, экзоскелет, две новые базы и новый интерфейс.\n\nБазы\n• Стройка своего дома у шкафа участка: стены, двери, ворота, бойницы, крыша; дерево → камень → металл. Теперь вдвое дешевле.\n• Новые базы 7 категории «Шато» и «Комплекс в горе». Улучшения «Колонка» и «Плавильная печь».\n• Спальники не ближе 1 км друг к другу. Скрытую палатку открывают клавишей инвентаря.\n\nБой\n• Экзоскелет из трофеев боссов: держит .50, рывок на O на 200 м раз в 5 минут.\n• Стол улучшения брони, крепче шлемы. Навыки: 5 веток и 30 званий.\n\nВещи и машины\n• Гвоздомёт, оружие и броня из трофеев боссов, топоры служат втрое дольше.\n• Новая машина «Варан», тюнинг из 21 детали, СТО с подъёмником. Сугробы разбиваются.\n\nИнтерфейс\n• Новое меню F2, инвентарь и окна. Размер блоков экрана, общая частота GPS.\n\nПодробности — в нашем Discord: discord.gg/coldzvip",
+        "en": "BETA 1.0 is live: building, the exoskeleton, two new bases and a new interface.\n\nBases\n• Build your own house next to a plot cabinet: walls, doors, gates, embrasures, roof; wood → stone → metal. Now half the price.\n• New category 7 bases «Chateau» and «Mountain Complex». Upgrades «Fuel pump» and «Smelting furnace».\n• Sleeping bags at least 1 km apart. A hidden tent opens with the inventory key.\n\nCombat\n• Exoskeleton from boss trophies: stops .50 rounds, dash on O for 200 m every 5 minutes.\n• Armor upgrade table, tougher helmets. Skills: 5 branches and 30 ranks.\n\nItems and vehicles\n• Nail gun, weapons and armor from boss trophies, axes last three times longer.\n• New vehicle «Varan», tuning with 21 parts, garage with a lift. Snowdrifts break.\n\nInterface\n• New F2 menu, inventory and windows. HUD block size, global GPS frequency.\n\nMore in our Discord: discord.gg/coldzvip",
+        "es": "BETA 1.0 ya está en el servidor: construcción, el exoesqueleto, dos bases nuevas y una interfaz nueva.\n\nBases\n• Construye tu casa junto a un armario de parcela: paredes, puertas, portones, troneras, tejado; madera → piedra → metal. Ahora a mitad de precio.\n• Bases nuevas de categoría 7 «Château» y «Complejo en la Montaña». Mejoras «Surtidor» y «Horno de fundición».\n• Sacos de dormir a 1 km como mínimo. La tienda oculta se abre con la tecla del inventario.\n\nCombate\n• Exoesqueleto con trofeos de jefes: aguanta el .50, embestida con O de 200 m cada 5 minutos.\n• Mesa de mejora de armadura, cascos más resistentes. Habilidades: 5 ramas y 30 rangos.\n\nObjetos y vehículos\n• Clavadora, armas y armadura con trofeos de jefes, las hachas duran tres veces más.\n• Vehículo nuevo «Varano», tuning de 21 piezas, taller con elevador. La nieve acumulada se rompe.\n\nInterfaz\n• Nuevo menú F2, inventario y ventanas. Tamaño de los bloques del HUD, frecuencia GPS global.\n\nMás en nuestro Discord: discord.gg/coldzvip",
+        "pt-BR": "BETA 1.0 já está no servidor: construção, o exoesqueleto, duas bases novas e uma interface nova.\n\nBases\n• Construa sua casa junto a um armário de terreno: paredes, portas, portões, seteiras, telhado; madeira → pedra → metal. Agora pela metade do preço.\n• Bases novas de categoria 7 «Château» e «Complexo na Montanha». Melhorias «Bomba de combustível» e «Forno de fundição».\n• Sacos de dormir a pelo menos 1 km um do outro. A barraca oculta abre com a tecla do inventário.\n\nCombate\n• Exoesqueleto com troféus de chefes: aguenta o .50, investida no O de 200 m a cada 5 minutos.\n• Mesa de melhoria de armadura, capacetes mais resistentes. Habilidades: 5 ramos e 30 patentes.\n\nItens e veículos\n• Pregador, armas e armadura com troféus de chefes, machados duram três vezes mais.\n• Veículo novo «Varano», tuning com 21 peças, oficina com elevador. Montes de neve quebram.\n\nInterface\n• Novo menu F2, inventário e janelas. Tamanho dos blocos do HUD, frequência GPS global.\n\nMais no nosso Discord: discord.gg/coldzvip"
+      }
+    },
+    {
       "id": "update-2026-11-30-alpha9999",
       "date": "2026-11-30",
-      "pinned": true,
+      "pinned": false,
       "title": {
         "ru": "ALPHA 9.9.9.9: новые базы и больше сотни исправлений",
         "en": "ALPHA 9.9.9.9: new bases and over a hundred fixes",
@@ -844,5 +861,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-01T14:54:02Z"
+  "signedAt": "2026-12-03T17:53:41Z"
 }
