@@ -195,12 +195,12 @@
         <!-- 0.5.0: свернуть в трей по желанию (src-tauri/src/lib.rs set_tray) -->
         <label class="check">
           <input type="checkbox" id="pref-tray">
-          <span data-i18n="pref_tray"></span>
+          <span class="check__text"><b data-i18n="pref_tray"></b><small data-i18n="pref_tray_hint"></small></span>
         </label>
         <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
         <label class="check">
           <input type="checkbox" id="pref-netfix">
-          <span data-i18n="pref_netfix"></span>
+          <span class="check__text"><b data-i18n="pref_netfix"></b><small data-i18n="pref_netfix_hint"></small></span>
         </label>
         <p class="dialog__hint" id="netfix-state" hidden></p>
       </div>
