@@ -6,14 +6,23 @@
   <title>COLDZ</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <!-- 01.12 (0.7.0): the look of the ALPHA 6.0 poster and the social banners: the night snow scene, navy and blood red,
-       thin spaced COLDZ with a red glow and blood drips, a line of words split by red dots. -->
+<body data-tab="home">
+  <!-- 0.8.0 (5.12): вид «вариант 10, правка 5», утверждён Александром (макет r0412/лаунчер_макет/win10.html): шапка с вкладками
+       01–05, плоская красная «Играть», ник строкой, строка сервера с погодой, полоса FiveM кадром лагеря, плитки, главная
+       новость справа, соцсети подписями внизу. Id прежние: app.js ищет элементы по ним. -->
   <div class="bg" aria-hidden="true"></div>
   <div class="vignette" aria-hidden="true"></div>
 
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar__name" data-tauri-drag-region>COLDZ<i data-tauri-drag-region></i><span data-tauri-drag-region>LAUNCHER</span> <small id="version" data-tauri-drag-region></small></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-home" data-tab="home" aria-selected="true"><span data-i18n="tab_home"></span><i>01</i></button>
+      <button class="tab" role="tab" id="tab-news" data-tab="news" aria-selected="false"><span data-i18n="news"></span><i>02</i></button>
+      <button class="tab" role="tab" id="tab-rules" data-tab="rules" aria-selected="false"><span data-i18n="rules"></span><i>03</i></button>
+      <button class="tab" role="tab" id="tab-help" data-tab="help" aria-selected="false"><span data-i18n="tab_help"></span><i>04</i></button>
+      <button class="tab" role="tab" id="tab-support" data-tab="support" aria-selected="false"><span data-i18n="tab_support"></span><i>05</i></button>
+    </nav>
+    <div class="titlebar__drag" data-tauri-drag-region></div>
     <div class="titlebar__tools">
       <select id="lang" aria-label="Language">
         <option value="ru">RU</option>
@@ -21,9 +30,9 @@
         <option value="es">ES</option>
         <option value="pt-BR">PT-BR</option>
       </select>
-      <!-- 0.5.0: настройки и помощь (отчёт для поддержки, трей) -->
+      <!-- 0.5.0: настройки и помощь (отчёт для поддержки, трей); 0.8.0: графика и бюджет текстур там же -->
       <button class="winbtn" id="btn-settings" aria-label="Settings" data-i18n-title="settings">
-        <svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="1.7" /><path d="M6 1v1.6M6 9.4V11M1 6h1.6M9.4 6H11M2.5 2.5l1.1 1.1M8.4 8.4l1.1 1.1M2.5 9.5l1.1-1.1M8.4 3.6l1.1-1.1" /></svg>
+        <svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="1.7" /><path d="M6 1v1.6M6 9.4V11M1 6h1.6M9.4 6H11M2.5 2.5l1.1 1.1M8.4 8.4l1.1 1.1M2.5 9.5l1.1-1.1M8.4 3.6l1.1-1.1" /></svg><span class="winbtn__label" data-i18n="settings"></span>
       </button>
       <button class="winbtn" id="btn-min" aria-label="Minimize" data-i18n-title="minimize">
         <svg viewBox="0 0 12 12"><path d="M2 6.5h8" /></svg>
@@ -39,14 +48,7 @@
 
   <main class="layout">
     <section class="hero">
-      <div class="brand">
-        <h1 class="mark bleed" aria-label="COLDZ"><span style="--i:0">C</span><span class="drip" style="--i:1;--d:1.7s;--len:5">O</span><span style="--i:2">L</span><span class="drip" style="--i:3;--d:2.3s;--len:3.1">D</span><span style="--i:4">Z</span></h1>
-        <div class="brand__bar"></div>
-        <!-- 01.12: like the banners, «БАЗЫ И КЛАНЫ • ЗОМБИ • ХОЛОД • ТЕХНИКА» (i18n "tagline", words split by |) -->
-        <p class="tagline" id="tagline"></p>
-      </div>
-      <p class="lead" data-i18n="lead"></p>
-
+      <!-- состояние сервера, игроки и (0.8.0) погода с событием полосой; пинг в карточке связи -->
       <div class="status" id="status" data-state="checking">
         <div class="status__cell status__cell--state">
           <span class="dot"></span>
@@ -60,85 +62,210 @@
         </div>
         <div class="status__cell status__cell--players" id="players-cell">
           <span class="status__label" data-i18n="players"></span>
-          <span class="status__value"><b id="players">—</b> / <span id="max-players">48</span></span>
+          <span class="status__value"><b id="players">…</b> / <span id="max-players">48</span></span>
         </div>
-        <div class="status__cell">
-          <span class="status__label" data-i18n="ping"></span>
-          <span class="status__value"><b id="ping">—</b> <span data-i18n="ms"></span></span>
+        <!-- 0.8.0: погода и ближайшее событие (server_info: vars coldz_* в /info.json, z_menu worldinfo.lua). Старый сервер
+             без них: ячейки нет -->
+        <div class="status__cell status__cell--world" id="world" data-i18n-title="world_kick" hidden>
+          <b class="wmini__temp" id="world-temp"></b>
+          <span class="wmini__tx">
+            <span class="wmini__sky"><span id="world-time"></span><i aria-hidden="true" id="world-dot">·</i><span id="world-sky"></span></span>
+            <span class="wmini__ev" id="world-event"></span>
+          </span>
         </div>
       </div>
 
-      <!-- Ник на сервере (13.11): уходит серверу по «Играть» (src-tauri/src/nick.rs), пусто — ник из FiveM -->
-      <div class="nick" id="nick-box">
-        <label class="nick__label" for="nick" data-i18n="nick_label"></label>
-        <input class="nick__input" id="nick" type="text" maxlength="40" autocomplete="off" spellcheck="false"
-               data-i18n-placeholder="nick_placeholder">
-        <p class="nick__hint" id="nick-hint"></p>
+      <!-- COLDZ и строка про игру рядом; плашка обновления встаёт на место строки -->
+      <div class="brand">
+        <!-- 01.12: like the banners, «БАЗЫ И КЛАНЫ • ЗОМБИ • ХОЛОД • ТЕХНИКА» (i18n "tagline", words split by |) -->
+        <p class="tagline" id="tagline"></p>
+        <div class="brand__row">
+          <h1 class="mark" aria-label="COLDZ">COLDZ</h1>
+          <p class="lead" data-i18n="lead"></p>
+          <div class="update" id="update" hidden>
+            <span class="update__icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
+            <span id="update-text"></span>
+            <button class="btn btn--accent" id="btn-update" data-i18n="update_install"></button>
+          </div>
+        </div>
       </div>
 
-      <button class="play" id="play" disabled>
-        <span class="play__text" data-i18n="play"></span>
-      </button>
-
-      <p class="address" id="address">
-        <span id="address-text"></span>
-        <button class="address__copy" id="btn-copy" hidden data-i18n="copy"></button>
-        <!-- 15.11: связь с серверами FiveM (Cfx.re) и сервером COLDZ, src-tauri/src/netcheck.rs -->
-        <button class="address__copy" id="btn-net" data-i18n="net_check"></button>
-      </p>
-
-      <div class="fivem" id="fivem" data-state="checking">
-        <p class="fivem__text" id="fivem-text"></p>
-        <div class="fivem__actions" id="fivem-actions" hidden>
-          <button class="btn btn--accent" id="btn-download" data-i18n="download_fivem"></button>
-          <!-- 0.3.2: FiveM стоит, а лаунчер его не нашёл: указать FiveM.exe самому (src-tauri/src/fivem.rs) -->
-          <button class="btn" id="btn-pick-fivem" data-i18n="pick_fivem"></button>
-          <button class="btn" id="btn-recheck" data-i18n="recheck"></button>
+      <div class="acts">
+        <div class="acts__go">
+          <button class="play" id="play" disabled>
+            <span class="play__icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="play__text" data-i18n="play"></span>
+          </button>
+          <!-- Ник на сервере (13.11): уходит серверу по «Играть» (src-tauri/src/nick.rs), пусто — ник из FiveM -->
+          <div class="nick" id="nick-box">
+            <div class="nick__row">
+              <label class="nick__label" for="nick" data-i18n="nick_min"></label>
+              <input class="nick__input" id="nick" type="text" maxlength="40" autocomplete="off" spellcheck="false" data-i18n-placeholder="nick_ph_short" data-i18n-title="nick_card">
+              <span class="nick__pen" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M5 19h3.5L18.5 9 15 5.5 5 15.5zM13 7.5l3.5 3.5"/></svg></span>
+            </div>
+            <p class="nick__hint" id="nick-hint"></p>
+          </div>
         </div>
-        <!-- FiveM завис в фоне (13.11, ошибка «LinkProtocolIPC»): закрыть все процессы FiveM, src-tauri/src/running.rs -->
-        <div class="fivem__actions" id="fivem-stuck" hidden>
-          <button class="btn btn--accent" id="btn-close-fivem" data-i18n="close_fivem"></button>
+        <!-- 0.8.0: «Графика при входе» рядом с «Играть» (тот же выбор, что в «Настройках», gfx.rs): «Играть» ставит пресет в
+             настройки игры до запуска FiveM, «Не трогать» по умолчанию; «советуем» — по проверке компьютера -->
+        <div class="preset" id="preset">
+          <span class="preset__label" id="preset-label" data-i18n="gfx_preset_title"></span>
+          <div class="seg preset__seg" role="radiogroup" aria-labelledby="preset-label">
+            <label><input type="radio" name="preset" value="potato"><span data-i18n="gfx_potato"></span><em class="preset__rec" data-rec="potato" data-i18n="gfx_rec" hidden></em></label>
+            <label><input type="radio" name="preset" value="medium"><span data-i18n="gfx_medium"></span><em class="preset__rec" data-rec="medium" data-i18n="gfx_rec" hidden></em></label>
+            <label><input type="radio" name="preset" value="good"><span data-i18n="gfx_good"></span><em class="preset__rec" data-rec="good" data-i18n="gfx_rec" hidden></em></label>
+            <label><input type="radio" name="preset" value=""><span data-i18n="gfx_keep"></span></label>
+          </div>
+          <p class="preset__text" id="preset-text"></p>
         </div>
-        <!-- 0.3.4: проверка связи (при запуске лаунчера, «Играть», «Проверить ещё раз») нашла, без чего FiveM не запустится:
-             строка вместо «FiveM установлен», «Играть» не блокируется. Ссылки, а не кнопки: вместе с плашкой
-             обновления всё влезает в окно 1120×680 -->
-        <p class="fivem__links" id="fivem-net" hidden>
-          <button class="address__copy" id="btn-net-retry" data-i18n="net_recheck"></button>
-          <button class="address__copy" id="btn-net-details" data-i18n="net_details"></button>
-        </p>
-        <!-- 0.5.4: докачка файла игры для сервера до запуска FiveM (src-tauri/src/storage.rs): полоска, «Отменить»,
-             после остановки «Играть без докачки» (FiveM скачает файл сам в своём окне) -->
-        <div class="storage-bar" id="storage-bar" hidden><i id="storage-bar-fill"></i></div>
-        <div class="fivem__actions" id="fivem-storage" hidden>
-          <button class="btn" id="btn-storage-cancel" data-i18n="storage_cancel"></button>
-          <button class="btn" id="btn-storage-skip" data-i18n="storage_skip"></button>
-        </div>
-        <!-- 0.5.0: подсказка после вылета FiveM (src-tauri/src/support.rs): одна строка вместо «FiveM установлен» -->
-        <p class="fivem__links" id="fivem-hint" hidden>
-          <button class="address__copy" id="btn-hint-report" data-i18n="hint_report"></button>
-          <button class="address__copy" id="btn-hint-hide" data-i18n="hint_hide"></button>
-        </p>
       </div>
 
-      <div class="update" id="update" hidden>
-        <span id="update-text"></span>
-        <button class="btn btn--accent" id="btn-update" data-i18n="update_install"></button>
+      <!-- полоса FiveM кадром лагеря: строка FiveM, адрес, «Копировать» и «Проверить связь» -->
+      <div class="state">
+        <span class="state__im" aria-hidden="true"></span>
+        <div class="state__body">
+          <div class="fivem" id="fivem" data-state="checking">
+            <div class="kick fivem__kick"><i class="dot"></i><span>FiveM</span></div>
+            <p class="fivem__text" id="fivem-text"></p>
+            <div class="fivem__actions" id="fivem-actions" hidden>
+              <button class="btn btn--accent" id="btn-download" data-i18n="download_fivem"></button>
+              <!-- 0.3.2: FiveM стоит, а лаунчер его не нашёл: указать FiveM.exe самому (src-tauri/src/fivem.rs) -->
+              <button class="btn" id="btn-pick-fivem" data-i18n="pick_fivem"></button>
+              <button class="btn" id="btn-recheck" data-i18n="recheck"></button>
+            </div>
+            <!-- FiveM завис в фоне (13.11, ошибка «LinkProtocolIPC»): закрыть все процессы FiveM, src-tauri/src/running.rs -->
+            <div class="fivem__actions" id="fivem-stuck" hidden>
+              <button class="btn btn--accent" id="btn-close-fivem" data-i18n="close_fivem"></button>
+            </div>
+            <!-- 0.3.4: проверка связи нашла, без чего FiveM не запустится: строка вместо «FiveM установлен», «Играть» не
+                 блокируется. Ссылки, а не кнопки: всё влезает в окно 1120×680 -->
+            <p class="fivem__links" id="fivem-net" hidden>
+              <button class="address__copy" id="btn-net-retry" data-i18n="net_recheck"></button>
+              <button class="address__copy" id="btn-net-details" data-i18n="net_details"></button>
+            </p>
+            <!-- 0.5.4: докачка файла игры для сервера до запуска FiveM (src-tauri/src/storage.rs) -->
+            <div class="storage-bar" id="storage-bar" hidden><i id="storage-bar-fill"></i></div>
+            <div class="fivem__actions" id="fivem-storage" hidden>
+              <button class="btn" id="btn-storage-cancel" data-i18n="storage_cancel"></button>
+              <button class="btn" id="btn-storage-skip" data-i18n="storage_skip"></button>
+            </div>
+            <!-- 0.5.0: подсказка после вылета FiveM (src-tauri/src/support.rs): одна строка вместо «FiveM установлен» -->
+            <p class="fivem__links" id="fivem-hint" hidden>
+              <button class="address__copy" id="btn-hint-report" data-i18n="hint_report"></button>
+              <button class="address__copy" id="btn-hint-hide" data-i18n="hint_hide"></button>
+            </p>
+          </div>
+          <p class="address" id="address">
+            <span id="address-text"></span>
+            <button class="address__copy" id="btn-copy" hidden data-i18n="copy"></button>
+            <!-- 15.11: связь с серверами FiveM (Cfx.re) и сервером COLDZ, src-tauri/src/netcheck.rs -->
+            <button class="address__copy" id="btn-net" data-i18n="net_check"></button>
+          </p>
+        </div>
       </div>
     </section>
 
-    <aside class="panel">
-      <nav class="tabs" role="tablist">
-        <button class="tab" role="tab" id="tab-news" data-tab="news" aria-selected="true" data-i18n="news"></button>
-        <button class="tab" role="tab" id="tab-rules" data-tab="rules" aria-selected="false" data-i18n="rules"></button>
-      </nav>
-      <p class="panel__note" id="news-note" hidden></p>
-      <div class="panel__body" id="news-list" role="tabpanel" aria-labelledby="tab-news"></div>
-      <div class="panel__body" id="rules-list" role="tabpanel" aria-labelledby="tab-rules" hidden></div>
+    <!-- справа: главная новость на всю высоту (по кругу, первые 5 из news.json), по щелчку вкладка «Новости» -->
+    <aside class="side">
+      <div class="ncard" id="ncard" role="button" tabindex="0" data-go="news" hidden>
+        <div class="ncard__ph"><img id="ncard-img" alt=""><span class="item__pin" id="ncard-pin" data-i18n="pinned" hidden></span></div>
+        <div class="ncard__tx">
+          <div class="kick"><i class="dot"></i><span id="ncard-kick"></span></div>
+          <b id="ncard-title"></b>
+          <div class="dl" id="ncard-dashes"></div>
+        </div>
+      </div>
     </aside>
+
+    <!-- внизу слева: фото-плитки (компьютер, правила, связь) и быстрые действия (текстуры, настройки) -->
+    <nav class="tiles">
+      <button class="tile t-pc" data-open="pc">
+        <span class="tile__im" aria-hidden="true"></span><span class="go" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9.5 7.5h7v7"/></svg></span>
+        <span class="tile__tx"><b data-i18n="card_pc"></b><span id="tile-pc"></span></span>
+      </button>
+      <button class="tile t-rules" data-go="rules">
+        <span class="tile__im" aria-hidden="true"></span><span class="go" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9.5 7.5h7v7"/></svg></span>
+        <span class="tile__tx"><b data-i18n="rules"></b><span id="tile-rules"></span></span>
+      </button>
+      <button class="tile t-net" data-open="net">
+        <span class="tile__im" aria-hidden="true"></span><span class="go" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9.5 7.5h7v7"/></svg></span>
+        <span class="tile__tx"><b data-i18n="card_net"></b><span data-i18n="card_net_d"></span></span>
+      </button>
+      <div class="quick">
+        <!-- «Починить текстуры» с размером кэша серверов; кадр наполовину «мыльный», наполовину чёткий -->
+        <button class="qa qa--tex" data-open="texfix">
+          <span class="qa__im ph ph--tex" aria-hidden="true"></span>
+          <span class="qa__ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M4 4.5h16v15H4zM4 15.5l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9h.01"/></svg></span>
+          <span class="qa__tx"><b data-i18n="texfix_title"></b><span id="tile-cache"></span></span>
+        </button>
+        <!-- «Настройки» с графикой, что стоит сейчас -->
+        <button class="qa qa--set" data-open="settings">
+          <span class="qa__im ph ph--set" aria-hidden="true"></span>
+          <span class="qa__ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></span>
+          <span class="qa__tx"><b data-i18n="settings"></b><span id="tile-gfx"></span></span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- внизу справа: «Поддержать проект» баннером, ведёт во вкладку «Поддержка» -->
+    <button class="tile t-site" data-go="support">
+      <span class="tile__im" aria-hidden="true"></span><span class="go" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9.5 7.5h7v7"/></svg></span>
+      <span class="tile__tx"><b data-i18n="card_site"></b><span data-i18n="card_site_d"></span></span>
+    </button>
+
+    <!-- разделы на месте главного: «Новости», «Правила», «Помощь», «Поддержка» -->
+    <section class="sec">
+      <div class="sec__head">
+        <div class="kick"><i class="dot"></i><span id="sec-kick"></span></div>
+        <h2 class="sec__title" id="sec-title"></h2>
+        <p class="sec__line" id="sec-line"></p>
+        <button class="btn btn--ghost btn--sm sec__back" data-go="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span data-i18n="back"></span></button>
+      </div>
+      <div class="panel">
+        <p class="panel__note" id="news-note" hidden></p>
+        <div class="panel__body" id="news-list" role="tabpanel" aria-labelledby="tab-news" hidden></div>
+        <div class="panel__body" id="rules-list" role="tabpanel" aria-labelledby="tab-rules" hidden></div>
+        <!-- «Поддержка» как «Поддержать» в F2: плитки разделов без цен, всё открывается на сайте (support.js) -->
+        <div class="panel__body sup" id="support-list" role="tabpanel" aria-labelledby="tab-support" hidden></div>
+        <!-- «Помощь» сеткой в две колонки: связь, компьютер, текстуры, отчёт, удалить FiveM, настройки -->
+        <div class="panel__body help" id="help-list" role="tabpanel" aria-labelledby="tab-help" hidden>
+          <article class="hc hc--net" data-open="net">
+            <span class="hc__ph ph ph--net" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M5 18.5v-3M9.5 18.5v-6.5M14 18.5v-10M18.5 18.5V5.5"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="net_check"></b><span data-i18n="help_net_d"></span></div>
+            <div class="hc__ft"><span class="chip hc__chip" id="chip-ping" hidden></span><button class="btn btn--sm" data-open="net" data-i18n="do_check"></button></div>
+          </article>
+          <article class="hc hc--pc" data-open="pc">
+            <span class="hc__ph ph ph--pc" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 5h17v11h-17zM9 20h6M12 16v4"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="pc_title"></b><span data-i18n="help_pc_d"></span></div>
+            <div class="hc__ft"><span class="chip hc__chip" id="chip-vram" hidden></span><button class="btn btn--sm" data-open="pc" data-i18n="do_check"></button></div>
+          </article>
+          <article class="hc hc--tex" data-open="texfix">
+            <span class="hc__ph ph ph--tex" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M4 4.5h16v15H4zM4 15.5l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9h.01"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="texfix_title"></b><span data-i18n="help_tex_d"></span></div>
+            <div class="hc__ft"><span class="chip hc__chip" id="chip-cache" hidden></span><button class="btn btn--sm" data-open="texfix" data-i18n="do_fix"></button></div>
+          </article>
+          <article class="hc hc--report" data-open="report">
+            <span class="hc__ph ph ph--report" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7zM14 3.5v4h4M10 12h5M10 16h5"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="report_title"></b><span data-i18n="help_report_d"></span></div>
+            <div class="hc__ft"><button class="btn btn--sm" data-open="report" data-i18n="do_make"></button></div>
+          </article>
+          <article class="hc hc--reset" data-open="reset">
+            <span class="hc__ph ph ph--reset" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v6M13.5 11v6"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="reset_title"></b><span data-i18n="help_reset_d"></span></div>
+            <div class="hc__ft"><button class="btn btn--sm" data-open="reset" data-i18n="do_remove"></button></div>
+          </article>
+          <article class="hc hc--set" data-open="settings">
+            <span class="hc__ph ph ph--set" aria-hidden="true"><span class="hc__ic"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></span></span>
+            <div class="hc__tx"><b data-i18n="settings"></b><span data-i18n="help_settings_d"></span></div>
+            <div class="hc__ft"><span class="chip hc__chip" id="chip-gfx"></span><button class="btn btn--sm" data-open="settings" data-i18n="gfx_open"></button></div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">
-    <nav class="socials" id="socials"></nav>
+    <!-- наши соцсети подписями (launcher.config.json "links"; значки icons.js) -->
+    <nav class="socials socials--b" id="socials"></nav>
     <div class="legal">
       <p class="legal__disclaimer">COLDZ IS NOT APPROVED, SPONSORED, OR ENDORSED BY ROCKSTAR GAMES.</p>
       <p class="legal__contact"><span data-i18n="contact"></span>: <a href="#" id="email"></a></p>
@@ -187,74 +314,77 @@
     </div>
   </div>
 
-  <!-- 0.5.0: настройки и помощь -->
-  <div class="dialog" id="settings" hidden>
+  <!-- 0.5.0: настройки и помощь. 0.8.0: «Настройки и помощь» в две колонки; «Графика и FPS» (была своей карточкой #gfx в
+       первой сборке 0.8.0) теперь группы «Графика» и «Бюджет текстур» прямо здесь (README 7р) -->
+  <div class="dialog dialog--settings" id="settings" hidden>
     <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <h2 class="dialog__title" id="settings-title" data-i18n="settings_title"></h2>
       <div class="settings__list" id="settings-list">
-        <!-- 0.5.0: свернуть в трей по желанию (src-tauri/src/lib.rs set_tray) -->
-        <label class="check">
-          <input type="checkbox" id="pref-tray">
-          <span class="check__text"><b data-i18n="pref_tray"></b><small data-i18n="pref_tray_hint"></small></span>
-        </label>
-        <!-- 0.8.0 (README 7р): графика при входе, бюджет текстур (0.7.6 был галочкой здесь), проверка компьютера,
-             починить текстуры: своя карточка #gfx, тут одна строка с кнопкой -->
-        <div class="settings__gfx" id="settings-gfx">
-          <span class="check__text"><b data-i18n="gfx_title"></b><small id="gfx-summary"></small></span>
-          <button class="btn" id="btn-gfx-open" data-i18n="gfx_open"></button>
+        <div class="settings__col">
+          <!-- 0.8.0: пресет графики (тот же выбор, что у «Играть»), пишется в gta5_settings.xml перед запуском FiveM (gfx.rs) -->
+          <section class="settings__group settings__group--gfx" id="settings-gfx">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="gfx_title"></span></h3>
+            <div class="settings__row">
+              <b data-i18n="gfx_preset_title"></b>
+              <div class="seg seg--full" role="radiogroup">
+                <label><input type="radio" name="gfx-preset" value="potato"><span data-i18n="gfx_potato"></span></label>
+                <label><input type="radio" name="gfx-preset" value="medium"><span data-i18n="gfx_medium"></span></label>
+                <label><input type="radio" name="gfx-preset" value="good"><span data-i18n="gfx_good"></span></label>
+                <label><input type="radio" name="gfx-preset" value=""><span data-i18n="gfx_keep"></span></label>
+              </div>
+              <small id="gfx-preset-hint"></small>
+              <small data-i18n="gfx_applies"></small>
+            </div>
+            <div class="settings__row settings__row--restore" id="gfx-restore-row" hidden>
+              <button class="btn btn--sm" id="btn-gfx-restore" data-i18n="gfx_restore"></button>
+            </div>
+            <p class="settings__note" id="gfx-status" hidden></p>
+          </section>
+          <!-- 0.8.0: бюджет текстур тремя режимами (0.7.6 была галочка) в fivem.cfg (texbudget.rs), видеопамять этого ПК -->
+          <section class="settings__group settings__group--tex">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="pref_texbudget"></span></h3>
+            <div class="seg seg--full" role="radiogroup">
+              <label><input type="radio" name="gfx-budget" value="auto"><span data-i18n="budget_auto"></span></label>
+              <label><input type="radio" name="gfx-budget" value="manual"><span data-i18n="budget_manual"></span></label>
+              <label><input type="radio" name="gfx-budget" value="off"><span data-i18n="budget_off"></span></label>
+            </div>
+            <label class="range" id="gfx-budget-box"><input type="range" id="gfx-budget-level" min="0" max="20" step="1" value="20" aria-label="Extended Texture Budget"><output id="gfx-budget-value" for="gfx-budget-level"></output></label>
+            <p class="settings__vram" id="gfx-vram"></p>
+            <small class="settings__note" id="gfx-budget-hint"></small>
+          </section>
         </div>
-        <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
-        <label class="check">
-          <input type="checkbox" id="pref-netfix">
-          <span class="check__text"><b data-i18n="pref_netfix"></b><small data-i18n="pref_netfix_hint"></small></span>
-        </label>
-        <p class="dialog__hint" id="netfix-state" hidden></p>
+        <div class="settings__col">
+          <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
+          <section class="settings__group settings__group--net">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="set_net"></span></h3>
+            <label class="check">
+              <input type="checkbox" id="pref-netfix">
+              <span class="check__text"><b data-i18n="pref_netfix"></b><small data-i18n="pref_netfix_hint"></small></span>
+            </label>
+            <p class="dialog__hint" id="netfix-state" hidden></p>
+          </section>
+          <!-- 0.5.0: свернуть в трей по желанию (src-tauri/src/lib.rs set_tray) -->
+          <section class="settings__group settings__group--win">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="set_window"></span></h3>
+            <label class="check">
+              <input type="checkbox" id="pref-tray">
+              <span class="check__text"><b data-i18n="pref_tray"></b><small data-i18n="pref_tray_hint"></small></span>
+            </label>
+          </section>
+          <section class="settings__group settings__group--help">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="set_help"></span></h3>
+            <div class="settings__btns">
+              <button class="btn" id="btn-pc-open" data-i18n="pc_open"></button>
+              <button class="btn" id="btn-texfix-open" data-i18n="texfix_open"></button>
+              <button class="btn" id="btn-report-open" data-i18n="report_open"></button>
+              <!-- 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs), как батник игрока -->
+              <button class="btn" id="btn-reset-open" data-i18n="reset_open"></button>
+            </div>
+          </section>
+        </div>
       </div>
       <div class="dialog__actions">
-        <button class="btn" id="btn-report-open" data-i18n="report_open"></button>
-        <!-- 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs), как батник игрока -->
-        <button class="btn" id="btn-reset-open" data-i18n="reset_open"></button>
-        <button class="btn" id="btn-settings-close" data-i18n="close"></button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 0.8.0 (README 7р): «Графика и FPS». Вид простой, в стиле окна, отдельным блоком (.gfx): дизайн переоденет.
-       Пресет пишется в gta5_settings.xml перед запуском FiveM (src-tauri/src/gfx.rs), бюджет текстур в fivem.cfg
-       (texbudget.rs); при открытом FiveM ничего не пишется -->
-  <div class="dialog" id="gfx" hidden>
-    <div class="dialog__card gfx" role="dialog" aria-modal="true" aria-labelledby="gfx-title">
-      <h2 class="dialog__title" id="gfx-title" data-i18n="gfx_title"></h2>
-      <section class="gfx__block">
-        <b class="gfx__head" data-i18n="gfx_preset_title"></b>
-        <div class="gfx__choices" role="radiogroup" aria-labelledby="gfx-title">
-          <label class="gfx__choice"><input type="radio" name="gfx-preset" value=""><span data-i18n="gfx_keep"></span></label>
-          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="potato"><span data-i18n="gfx_potato"></span></label>
-          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="medium"><span data-i18n="gfx_medium"></span></label>
-          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="good"><span data-i18n="gfx_good"></span></label>
-        </div>
-        <small class="gfx__hint" id="gfx-preset-hint"></small>
-        <small class="gfx__hint" data-i18n="gfx_applies"></small>
-        <p class="fivem__links" id="gfx-restore-row" hidden>
-          <button class="address__copy" id="btn-gfx-restore" data-i18n="gfx_restore"></button>
-        </p>
-      </section>
-      <section class="gfx__block">
-        <b class="gfx__head" data-i18n="pref_texbudget"></b>
-        <div class="gfx__choices" role="radiogroup">
-          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="auto"><span data-i18n="budget_auto"></span></label>
-          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="manual"><span data-i18n="budget_manual"></span></label>
-          <select class="gfx__level" id="gfx-budget-level" aria-label="%"></select>
-          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="off"><span data-i18n="budget_off"></span></label>
-        </div>
-        <small class="gfx__hint" id="gfx-budget-hint"></small>
-        <small class="gfx__hint" id="gfx-vram"></small>
-      </section>
-      <p class="dialog__hint" id="gfx-status" hidden></p>
-      <div class="dialog__actions">
-        <button class="btn" id="btn-pc-open" data-i18n="pc_open"></button>
-        <button class="btn" id="btn-texfix-open" data-i18n="texfix_open"></button>
-        <button class="btn" id="btn-gfx-close" data-i18n="close"></button>
+        <button class="btn btn--accent" id="btn-settings-close" data-i18n="close"></button>
       </div>
     </div>
   </div>
@@ -264,9 +394,9 @@
     <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="pc-title">
       <h2 class="dialog__title" id="pc-title" data-i18n="pc_title"></h2>
       <ul class="netlist pclist" id="pc-list"></ul>
-      <p class="dialog__text gfx__rec" id="pc-rec"></p>
+      <p class="pc__advice" id="pc-rec" hidden></p>
       <p class="dialog__hint" id="pc-weaker" hidden data-i18n="pc_weaker"></p>
-      <p class="dialog__hint gfx__rule" data-i18n="pc_rule"></p>
+      <p class="dialog__hint" data-i18n="pc_rule"></p>
       <p class="dialog__hint" id="pc-result" hidden></p>
       <div class="dialog__actions">
         <button class="btn btn--accent" id="btn-pc-use" disabled></button>
@@ -284,7 +414,7 @@
       <p class="dialog__hint" id="texfix-size"></p>
       <p class="dialog__hint" id="texfix-result" hidden></p>
       <div class="dialog__actions">
-        <button class="btn btn--accent" id="btn-texfix-do" disabled></button>
+        <button class="btn btn--danger" id="btn-texfix-do" disabled></button>
         <button class="btn" id="btn-texfix-close" data-i18n="close"></button>
       </div>
     </div>
@@ -316,7 +446,7 @@
       </label>
       <p class="dialog__hint" id="reset-result" hidden></p>
       <div class="dialog__actions">
-        <button class="btn btn--accent" id="btn-reset-do" data-i18n="reset_do"></button>
+        <button class="btn btn--danger" id="btn-reset-do" data-i18n="reset_do"></button>
         <button class="btn" id="btn-reset-close" data-i18n="close"></button>
       </div>
     </div>
@@ -344,6 +474,7 @@
 
   <script src="i18n.js"></script>
   <script src="icons.js"></script>
+  <script src="support.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

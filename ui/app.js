@@ -20,8 +20,11 @@
   let busy = false;
   let address = "";          // address in use ("" = not published yet)
   let route = null;          // 0.3.5: "main" | "reserve" | "none" | null (src-tauri/src/route.rs)
-  let tab = "news";
-  let serverInfo = null;     // 0.5.0: { restartIn, at } (server_info, once a minute); 0.5.3: online graph removed
+  let tab = "home";          // 0.8.0: the tabs of the title bar: home | news | rules | help | support
+  let pingMs = null;         // 0.8.0: the ping of the last status (the «Помощь» chip; the status line has no ping)
+  // 0.5.0: { restartIn, at } (server_info, once a minute); 0.5.3: online graph removed; 0.8.0: + the weather and the next
+  // event (temp, hour, night, weather, event, eventIn), src-tauri/src/lib.rs `server_info`
+  let serverInfo = null;
   const INFO_EVERY_MS = 60000;
   // 0.5.8: the launcher lives in the tray for days; news and launcher updates were asked only at the start, so a tray copy
   // never saw a new release. Asked again by themselves and when the window is opened.
@@ -70,6 +73,9 @@
     renderFivem();
     renderNews();
     renderRules();
+    renderTabs();
+    renderFeatured();
+    renderSupport();
     renderNet();
     renderReport();
     renderSettings();
@@ -77,6 +83,8 @@
     renderPc();
     renderTexfix();
     renderRestart();
+    renderWorld();
+    renderTiles();
     renderUpdate();
     if (cfg) renderLinks();   // 20.11: Instagram button follows the window language
   }
@@ -113,13 +121,15 @@
       $("status").dataset.state = !address ? "unset" : s.online ? "online" : "offline";
       $("players").textContent = s.online ? s.players : "—";
       $("max-players").textContent = s.maxPlayers || (cfg && cfg.maxPlayers) || 48;
-      $("ping").textContent = s.online && s.pingMs != null ? s.pingMs : "—";
+      pingMs = s.online && s.pingMs != null ? s.pingMs : null;
     } catch (e) {
       $("status").dataset.state = "offline";
+      pingMs = null;
     }
     renderStatusText();
     renderAddress();
     renderFivem();
+    renderTiles();
   }
 
   async function copyAddress() {
@@ -371,6 +381,40 @@
       serverInfo = i ? Object.assign({}, i, { at: Date.now() }) : null;
     } catch { serverInfo = null; }
     renderRestart();
+    renderWorld();
+  }
+
+  // 0.8.0: the weather and the next event in the status line (server_info: /info.json vars of z_menu worldinfo.lua). The words
+  // are the window's own, by the server's keys; an unknown key shows no word. Nothing known (an older server): no cell.
+  // The in-game clock runs fast (a game minute is ~10 s), so only the part of the day is shown, not the minute.
+  const WEATHER = ["blizzard", "snow", "xmas", "snowlight", "foggy", "overcast", "clouds", "clear", "extrasunny", "clearing", "rain", "thunder", "smog", "halloween"];
+  const EVENTS = ["crash", "plane", "train", "ifv", "humvee", "convoy", "drone", "squad", "bighorde"];
+  function eventLeft() {
+    if (!serverInfo || serverInfo.eventIn == null || !serverInfo.event) return null;
+    const left = serverInfo.eventIn - (Date.now() - serverInfo.at) / 1000;
+    return left > 0 ? left : null;
+  }
+  function renderWorld() {
+    const i = serverInfo || {};
+    const w = String(i.weather || "").toLowerCase();
+    const sky = WEATHER.includes(w) ? t("weather_" + w) : "";
+    let part = "";
+    if (i.night === true) part = t("world_night");
+    else if (i.hour != null) part = t(i.hour >= 5 && i.hour < 12 ? "world_morning" : i.hour < 18 && i.hour >= 12 ? "world_day" : i.hour >= 18 && i.hour < 22 ? "world_evening" : "world_night");
+    else if (i.night === false) part = t("world_day");
+    const left = eventLeft();
+    const ev = left != null ? t("world_in", { s: t(EVENTS.includes(i.event) ? "event_" + i.event : "event_other"), n: Math.max(1, Math.ceil(left / 60)) }) : "";
+    const temp = i.temp != null ? (i.temp < 0 ? "−" : "") + Math.abs(i.temp) + "°" : "";
+    const box = $("world");
+    box.hidden = !(temp || sky || part || ev);
+    $("world-temp").textContent = temp;
+    $("world-temp").hidden = !temp;
+    $("world-time").textContent = part;
+    $("world-sky").textContent = sky;
+    $("world-dot").hidden = !(part && sky);
+    $("world-event").textContent = ev;
+    $("world-event").hidden = !ev;
+    box.title = [t("world_kick"), [part, sky].filter(Boolean).join(", "), ev].filter(Boolean).join("\n");
   }
   function openRestart() {
     $("restart").hidden = false;
@@ -383,7 +427,8 @@
   }
 
   const report = { plan: null, busy: false, result: null };
-  async function openReport() {
+  async function openReport(fromSettings) {
+    backToSettings = fromSettings === true;
     $("settings").hidden = true;
     $("report").hidden = false;
     report.plan = null;
@@ -445,14 +490,15 @@
 
   function openSettings() {
     $("settings").hidden = false;
+    gfxStatus = null;
     renderSettings();
+    renderGfx();
     $("btn-settings-close").focus();
+    refreshGfx();
   }
   function renderSettings() {
     if ($("settings").hidden) return;
     $("pref-tray").checked = !!prefs.tray;
-    // 0.8.0: «Графика и FPS» in one line: the preset and the budget mode (the card itself: openGfx)
-    $("gfx-summary").textContent = t("gfx_summary", { p: presetName(prefs.gfxPreset), b: t(BUDGET_KEY[budgetMode()]) });
     $("pref-netfix").checked = !!netfix.enabled;
     const state = netfix.external ? "netfix_external" : netfix.active ? "netfix_on" : netfix.enabled ? "netfix_waits" : null;
     $("netfix-state").hidden = !state;
@@ -542,7 +588,8 @@
 
   // ------------------------------------------------------------ 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs)
   let resetBusy = false;
-  function openReset() {
+  function openReset(fromSettings) {
+    backToSettings = fromSettings === true;
     $("settings").hidden = true;
     $("reset").hidden = false;
     $("reset-license").checked = false;
@@ -582,7 +629,8 @@
   // The preset and the budget mode are saved at once (settings.json) and used by the next «Играть»: the launcher writes
   // the game's gta5_settings.xml and FiveM's fivem.cfg right before FiveM starts, never while FiveM runs
   // (src-tauri/src/gfx.rs, texbudget.rs). From here only «Вернуть мои настройки» writes (FiveM closed).
-  // The look is plain on purpose: the design of the launcher is being redrawn, the blocks (.gfx) are easy to restyle.
+  // 0.8.0 design (вариант 10): the same preset is on the main screen next to «Играть» (name="preset") and in «Настройки»
+  // (name="gfx-preset"); the budget mode and level are a group of «Настройки» (the first build had a card #gfx for them).
   const PRESET_KEY = { "": "gfx_keep", potato: "gfx_potato", medium: "gfx_medium", good: "gfx_good" };
   const BUDGET_KEY = { auto: "budget_auto", manual: "budget_manual", off: "budget_off" };
   let gfxInfo = null;     // gfx_info: { prefs, state: { file, orig, card }, running, vram, card, safeLevel, budgetNow }
@@ -590,18 +638,14 @@
   let gfxBusy = false;
   function presetName(p) { return t(PRESET_KEY[p || ""] || "gfx_keep"); }
   function budgetMode() { return BUDGET_KEY[prefs.texBudgetMode] ? prefs.texBudgetMode : prefs.texBudget === false ? "off" : "auto"; }
-  function openGfx() {
-    $("settings").hidden = true;
-    $("gfx").hidden = false;
-    gfxStatus = null;
-    renderGfx();
-    $("btn-gfx-close").focus();
-    refreshGfx();
-  }
-  function backToGfx(id) {
+  // the cards «Проверка компьютера» and «Починить текстуры» go back to «Настройки» when opened from there
+  let backToSettings = false;
+  function closeCard(id) {
     $(id).hidden = true;
-    $("gfx").hidden = false;
-    refreshGfx();
+    if (backToSettings) {
+      backToSettings = false;
+      openSettings();
+    }
   }
   async function refreshGfx() {
     try {
@@ -610,31 +654,35 @@
     } catch (e) { console.warn("gfx:", e); }
     renderGfx();
     renderSettings();
+    renderTiles();
+  }
+  // the budget level FiveM gets in «Авто» (texbudget.rs: up to the safe level of the card, never down), for the slider
+  function autoLevel() {
+    if (!gfxInfo || !(gfxInfo.vram > 0)) return null;
+    return Math.max(gfxInfo.safeLevel || 0, gfxInfo.budgetNow != null ? Math.min(20, gfxInfo.budgetNow) : 0);
   }
   function renderGfx() {
-    if ($("gfx").hidden) return;
     const info = gfxInfo;
     const preset = prefs.gfxPreset || "";
-    document.querySelectorAll('input[name="gfx-preset"]').forEach((r) => { r.checked = r.value === preset; });
+    // the main screen: the same choice, its hint under it, «советуем» by the PC check
+    document.querySelectorAll('input[name="preset"], input[name="gfx-preset"]').forEach((r) => { r.checked = r.value === preset; });
+    $("preset-text").textContent = t((PRESET_KEY[preset] || "gfx_keep") + "_hint");
+    const rec = pcReport && pcReport.recommend;
+    document.querySelectorAll("[data-rec]").forEach((e) => { e.hidden = !rec || e.dataset.rec !== rec; });
+    if ($("settings").hidden) return;
     $("gfx-preset-hint").textContent = t((PRESET_KEY[preset] || "gfx_keep") + "_hint");
     $("gfx-restore-row").hidden = !(info && info.state && info.state.orig);
     $("btn-gfx-restore").disabled = gfxBusy;
     // the texture budget: «Авто», «Вручную» with the level (5 % a step, as FiveM's slider), «Не трогать»
     const mode = budgetMode();
     document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.checked = r.value === mode; });
-    const sel = $("gfx-budget-level");
-    if (sel.options.length !== 21) {
-      sel.replaceChildren();
-      for (let l = 0; l <= 20; l++) {
-        const o = document.createElement("option");
-        o.value = String(l);
-        o.textContent = l * 5 + " %";
-        sel.append(o);
-      }
-    }
-    sel.value = String(Math.min(20, prefs.texBudgetLevel || 0));
-    sel.disabled = mode !== "manual";
-    sel.setAttribute("aria-label", t("budget_manual"));
+    const range = $("gfx-budget-level");
+    const level = mode === "manual" ? Math.min(20, prefs.texBudgetLevel || 0) : autoLevel();
+    $("gfx-budget-box").hidden = mode === "off" || level == null;
+    if (level != null && document.activeElement !== range) range.value = String(level);
+    range.disabled = mode !== "manual";
+    range.setAttribute("aria-label", t("budget_manual"));
+    renderBudgetValue();
     const vram = info && info.vram > 0 ? info.vram : 0;
     const safe = info && vram ? info.safeLevel : 20;
     let hint = t("pref_texbudget_hint");
@@ -655,12 +703,20 @@
       $("gfx-status").dataset.state = st.state || "";
     }
   }
+  // the slider: the number next to it and the filled part (also while it is dragged, before it is saved)
+  function renderBudgetValue() {
+    const range = $("gfx-budget-level");
+    const p = Number(range.value) * 5;
+    $("gfx-budget-value").textContent = t("budget_level", { p });
+    range.style.setProperty("--p", p + "%");
+  }
   async function setGfxPreset(preset) {
     try { prefs = (await invoke("set_gfx_preset", { preset })) || prefs; } catch (e) { console.warn("gfx preset:", e); }
     gfxStatus = null;
     renderGfx();
     renderPc();
     renderSettings();
+    renderTiles();
   }
   async function setBudgetMode(mode, level) {
     // «Вручную» for the first time: from where FiveM's slider is now (else the safe level for the card)
@@ -689,16 +745,26 @@
   // «Проверка компьютера» (src-tauri/src/pccheck.rs): only reads; «Выбрать …» sets the recommended preset
   let pcReport = null;
   let pcChosen = false;
-  async function openPc() {
-    $("gfx").hidden = true;
+  async function openPc(fromSettings) {
+    backToSettings = fromSettings === true;
+    $("settings").hidden = true;
     $("pc").hidden = false;
     pcReport = null;
     pcChosen = false;
     renderPc();
     $("btn-pc-close").focus();
-    try { pcReport = await invoke("pc_check"); } catch (e) { console.warn("pc check:", e); }
-    if (!pcReport) pcReport = { adapters: [], vram: 0, ram: 0, cpu: "", threads: 0, disk: null, diskLow: false, recommend: "medium", weakerCard: false };
+    await checkPc(false);
+  }
+  // 0.8.0: also once, quietly, a few seconds after the start: the «Компьютер» tile and «советуем» at the preset need it
+  // (it only reads: DXGI, memory, the registry; no card, no numbers shown when it fails)
+  async function checkPc(quiet) {
+    let r = null;
+    try { r = await invoke("pc_check"); } catch (e) { console.warn("pc check:", e); }
+    if (r) pcReport = r;
+    else if (!quiet && !pcReport) pcReport = { adapters: [], vram: 0, ram: 0, cpu: "", threads: 0, disk: null, diskLow: false, recommend: "medium", weakerCard: false };
     renderPc();
+    renderGfx();
+    renderTiles();
   }
   function renderPc() {
     if ($("pc").hidden) return;
@@ -737,8 +803,10 @@
 
   // «Починить текстуры» (src-tauri/src/texfix.rs): the size first, the button with it is the confirmation; FiveM closed
   let texfixState = { scan: null, busy: false, result: null };
-  async function openTexfix() {
-    $("gfx").hidden = true;
+  let cacheBytes = null;     // 0.8.0: the size of FiveM's server cache from the last scan (the tile, the «Помощь» chip)
+  async function openTexfix(fromSettings) {
+    backToSettings = fromSettings === true;
+    $("settings").hidden = true;
     $("texfix").hidden = false;
     texfixState = { scan: null, busy: false, result: null };
     renderTexfix();
@@ -748,7 +816,19 @@
   async function scanTexfix() {
     try { texfixState.scan = await invoke("texfix_scan"); } catch (e) { console.warn("texfix:", e); }
     if (!texfixState.scan) texfixState.scan = { found: { dirs: [], bytes: 0, files: 0, links: [] }, running: false };
+    const f = texfixState.scan.found;
+    cacheBytes = f && f.dirs.length ? f.bytes : null;
     renderTexfix();
+    renderTiles();
+  }
+  // once, quietly, after the start (only reads the sizes): the number on the tile
+  async function scanCacheQuietly() {
+    try {
+      const s = await invoke("texfix_scan");
+      const f = s && s.found;
+      cacheBytes = f && f.dirs.length ? f.bytes : null;
+    } catch { cacheBytes = null; }
+    renderTiles();
   }
   function renderTexfix() {
     if ($("texfix").hidden) return;
@@ -1304,12 +1384,213 @@
     box.append(ol);
   }
 
+  // 0.8.0 (вариант 10): the tabs of the title bar. «Играть» is the main screen; the others open in its place (body[data-tab])
+  const TABS = ["home", "news", "rules", "help", "support"];
+  const TAB_KEY = { news: "news", rules: "rules", help: "tab_help", support: "tab_support" };
+  const TAB_LINE = { news: "sec_news_line", rules: "sec_rules_line", help: "sec_help_line", support: "sec_support_line" };
   function showTab(name) {
+    if (!TABS.includes(name)) return;
+    const changed = tab !== name;
     tab = name;
-    document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-    $("news-list").hidden = name !== "news";
-    $("rules-list").hidden = name !== "rules";
+    renderTabs();
     renderNews();
+    if (changed) document.querySelectorAll(".sec .panel__body").forEach((b) => { b.scrollTop = 0; });
+    if (name === "home") rotateNews(false);
+    // «Помощь»: the numbers of its chips (sizes, the PC) are asked when it opens, if not known yet
+    if (name === "help" && cacheBytes == null) scanCacheQuietly();
+  }
+  function renderTabs() {
+    document.body.dataset.tab = tab;
+    document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    $("news-list").hidden = tab !== "news";
+    $("rules-list").hidden = tab !== "rules";
+    $("help-list").hidden = tab !== "help";
+    $("support-list").hidden = tab !== "support";
+    const key = TAB_KEY[tab];
+    if (!key) return;
+    $("sec-kick").textContent = "0" + (TABS.indexOf(tab) + 1) + " · " + t(key);
+    $("sec-title").textContent = t(key);
+    $("sec-line").textContent = t(TAB_LINE[tab]);
+  }
+
+  // 0.8.0: the main news on the right, in turn: the first five of news.json (pinned first, then the newest), its picture or
+  // one of ours; a click opens «Новости». The dashes under it pick one.
+  const NEWS_PICS = ["c_gate", "n_village", "n_shore", "n_tents", "c_storm"];
+  const NEWS_ROTATE_MS = 7000;
+  let featured = 0;
+  let rotateTimer = null;
+  function newsItems() {
+    return (newsData && Array.isArray(newsData.items) ? newsData.items : [])
+      .filter((it) => pick(it.title) || pick(it.body))
+      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(b.date || "").localeCompare(String(a.date || "")));
+  }
+  function renderFeatured() {
+    const items = newsItems().slice(0, 5);
+    const card = $("ncard");
+    card.hidden = !items.length;
+    if (!items.length) return;
+    if (featured >= items.length) featured = 0;
+    const it = items[featured];
+    const img = $("ncard-img");
+    const own = typeof it.image === "string" && it.image.startsWith("https://") ? it.image : "img/" + NEWS_PICS[featured % NEWS_PICS.length] + ".webp";
+    if (img.getAttribute("src") !== own) {
+      img.onerror = () => { img.onerror = null; img.src = "img/" + NEWS_PICS[0] + ".webp"; };
+      img.src = own;
+    }
+    $("ncard-title").textContent = pick(it.title);
+    $("ncard-kick").textContent = t("news") + (it.date ? " · " + formatDate(it.date) : "");
+    $("ncard-pin").hidden = !it.pinned;
+    const dashes = $("ncard-dashes");
+    if (dashes.children.length !== items.length) {
+      dashes.replaceChildren();
+      items.forEach((_, i) => {
+        const b = el("b");
+        b.setAttribute("role", "button");
+        b.setAttribute("aria-label", String(i + 1));
+        b.onclick = (e) => { e.stopPropagation(); featured = i; rotateNews(true); };
+        dashes.append(b);
+      });
+    }
+    [...dashes.children].forEach((b, i) => {
+      b.classList.remove("on");
+      if (i === featured) { void b.offsetWidth; b.classList.add("on"); }
+    });
+  }
+  function rotateNews(now) {
+    clearTimeout(rotateTimer);
+    if (now) renderFeatured();
+    if (document.documentElement.classList.contains("still")) return;
+    rotateTimer = setTimeout(() => {
+      // in the tray or on another tab: no turning (the dash animation stands too, body.idle)
+      if (tab === "home" && !document.body.classList.contains("idle")) featured += 1;
+      rotateNews(true);
+    }, NEWS_ROTATE_MS);
+  }
+
+  // 0.8.0: the tiles and chips of the main screen and «Помощь»: only real numbers (the PC check, the cache scan, news.json,
+  // the status); unknown — no line
+  function renderTiles() {
+    const vram = pcReport && pcReport.vram > 0 ? pcReport.vram : gfxInfo && gfxInfo.vram > 0 ? gfxInfo.vram : 0;
+    const rec = pcReport && pcReport.recommend;
+    $("tile-pc").textContent = vram ? t(rec ? "card_pc_d" : "card_pc_vram", { g: boxGb(vram), p: presetName(rec) }) : t("card_pc_check");
+    const rules = (newsData && Array.isArray(newsData.rules) ? newsData.rules : []).filter((r) => pick(r.title) || pick(r.text)).length;
+    $("tile-rules").textContent = rules ? t("card_rules_d", { n: rules }) : "";
+    $("tile-cache").textContent = cacheBytes != null ? t("cache_tile", { s: formatSize(cacheBytes) }) : "";
+    $("tile-gfx").textContent = t("gfx_now", { p: presetName(prefs.gfxPreset) });
+    const chip = (id, text) => { $(id).textContent = text || ""; $(id).hidden = !text; };
+    chip("chip-ping", pingMs != null ? t("ping_chip", { n: pingMs }) : "");
+    chip("chip-vram", vram ? t("vram_chip", { g: boxGb(vram) }) : "");
+    chip("chip-cache", cacheBytes != null ? t("texfix_size", { s: formatSize(cacheBytes) }) : "");
+    chip("chip-gfx", t("gfx_now", { p: presetName(prefs.gfxPreset) }));
+  }
+
+  // 0.8.0: «05 Поддержка», like «Поддержать» in the F2 menu (support.js): the sections as tiles, no prices; every click
+  // opens the support page of our site (the site link of launcher.config.json), payment only there
+  const SUPPORT_ICONS = {
+    guns: '<path d="M3 10h13l2-2h3v3l-3 1v2h-4l-1 3H9l1-3H3z"/>',
+    redux: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>',
+    tag: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    title: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM12 13v4M8 20h8M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3"/>',
+    queue: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c.8-3.5 3.2-5 6-5s5.2 1.5 6 5M15 15.5c2.6-.3 4.6 1 5.5 4"/>',
+    open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'
+  };
+  function svgIcon(name, width) {
+    const s = document.createElementNS(SVG_NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("fill", "none");
+    s.setAttribute("stroke", "currentColor");
+    s.setAttribute("stroke-width", String(width || 1.8));
+    s.setAttribute("stroke-linecap", "round");
+    s.setAttribute("stroke-linejoin", "round");
+    s.setAttribute("aria-hidden", "true");
+    s.innerHTML = SUPPORT_ICONS[name] || "";
+    return s;
+  }
+  function siteUrl() {
+    const site = ((cfg && cfg.links) || []).find((l) => l.icon === "site" && /^https:\/\//.test(l.url || ""));
+    return (site ? site.url : "https://coldz.vip").replace(/\/+$/, "");
+  }
+  function renderSupport() {
+    const box = $("support-list");
+    const D = window.SUPPORT;
+    if (!D) return;
+    const C = D.counts;
+    const T = D.text[lang] || D.text.ru;
+    const num = (n) => Number(n).toLocaleString(lang).replace(/\s/g, " ");
+    const plural = (s, n) => {
+      const f = String(s || "").split("|");
+      let c = "other";
+      try { c = new Intl.PluralRules(lang).select(n); } catch { /* other */ }
+      const i = f.length >= 3 ? (c === "one" ? 0 : c === "few" ? 1 : 2) : (c === "one" ? 0 : 1);
+      return (f[Math.min(i, f.length - 1)] || "").replace("{n}", num(n)).trim();
+    };
+    const go = (hash) => () => openExternal(siteUrl() + "/support.html" + hash);
+    const tile = (cls, img, hash) => {
+      const b = el("button", "s4 s4--" + cls);
+      b.type = "button";
+      const p = el("img");
+      p.src = "img/f2_" + img + ".webp";
+      p.alt = "";
+      p.draggable = false;
+      b.append(p);
+      b.onclick = go(hash);
+      return b;
+    };
+    const tx = (b) => { const s = el("span", "s4__tx"); b.append(s); return s; };
+    const see = (b, s) => b.append(el("span", "s4__go", s || T.seeSite));
+    box.replaceChildren();
+    const shop = el("div", "shop4");
+    const guns = tile("guns", "tile_guns_a", "#skins");
+    const brk = el("span", "s4__brk");
+    for (const [k, how, n] of D.groups) {
+      const i = el("i", "", T["n2DnG_" + k]);
+      i.append(el("em", "", (how === "upTo" ? T.n2DnUpTo : T.n2DnEach).replace("%s", num(n))));
+      brk.append(i);
+    }
+    tx(guns).append(el("span", "s4__cnt", num(C.guns)), el("b", "", plural(T.n2DnGunsN, C.guns)), brk);
+    const base = tile("base", "tile_base", "#bases");
+    tx(base).append(el("b", "", T.n2DnBase), el("span", "", T.n2DnBaseT));
+    see(base, T.n2DnBaseGo);
+    const gates = tile("gates", "tile_gates2", "#gates");
+    tx(gates).append(el("span", "s4__cnt", num(C.gates)), el("b", "", T.showGates), el("span", "", T.n2DnGatesT));
+    see(gates);
+    const redux = tile("redux", "tile_redux", "#redux");
+    tx(redux).append(el("span", "s4__cnt", num(C.redux)), el("b", "", T.showRedux), el("span", "", plural(T.n2DnReduxN, C.redux)));
+    see(redux);
+    const tents = tile("tents", "tile_tents_mix", "#tents");
+    const tc = el("span", "s4__cnt", num(C.tents));
+    tc.append(el("span", "s4__new", T.n2DnNew));
+    tx(tents).append(tc, el("b", "", T.showTents), el("span", "", T.n2DnTentsT));
+    see(tents);
+    const gps = tile("gps", "tile_gps3", "#gps");
+    tx(gps).append(el("span", "s4__cnt", num(C.gps)), el("b", "", T.showGps), el("span", "", plural(T.n2DnGpsN, C.gps)));
+    see(gps);
+    shop.append(guns, base, gates, redux, tents, gps);
+    // what the support gives and the button to the site (no prices)
+    const offer = el("div", "offer3");
+    const left = el("div", "offer3__l");
+    left.append(el("b", "offer3__h", T.head), el("span", "offer3__lead", T.lead));
+    const gift = el("button", "offer3__gift", T.n2DnGift);
+    gift.type = "button";
+    gift.onclick = go("#donate");
+    left.append(gift);
+    const right = el("div", "offer3__r");
+    const chips = el("div", "ochips");
+    const chip = (ic, s) => { const c = el("span"); c.append(svgIcon(ic), document.createTextNode(s)); return c; };
+    chips.append(chip("guns", T.n2DnPGuns), chip("redux", plural(T.n2DnPReduxN, C.reduxSub)), chip("tag", T.n2DnPTag),
+      chip("title", T.n2DnPTitle), chip("queue", T.n2DnPQueue));
+    const row = el("div", "offer3__row");
+    const buy = el("button", "btn offer3__buy");
+    buy.type = "button";
+    buy.append(svgIcon("open", 2), document.createTextNode(T.n2DnBuy));
+    buy.onclick = go("#subscribe");
+    row.append(buy, el("span", "offer3__auto", T.n2DnAuto));
+    right.append(chips, row);
+    offer.append(left, right);
+    const trust = el("p", "sup__trust");
+    trust.append(svgIcon("shield"), el("b", "", T.n2DnTrustB), document.createTextNode(" " + T.n2DnTrust));
+    box.append(shop, offer, trust);
   }
 
   let newsAt = 0;
@@ -1325,6 +1606,8 @@
     }
     renderNews();
     renderRules();
+    renderFeatured();
+    renderTiles();
   }
 
   // ------------------------------------------------------------ updates
@@ -1390,20 +1673,25 @@
     for (const link of (cfg && cfg.links) || []) {
       if (!link.url) continue;
       if (Array.isArray(link.langs) && link.langs.length && !link.langs.includes(lang)) continue;
-      const btn = el("button", "social");
-      btn.title = link.label;
+      // 0.8.0 (вариант 10): the icon and the name, like on the site; a narrow window keeps only the icons (style.css)
+      const btn = el("button", "social social--b");
+      btn.dataset.icon = link.icon || "";
+      btn.title = link.url.replace(/^https?:\/\/(www\.)?/, "");
       btn.setAttribute("aria-label", link.label);
       const path = window.ICONS && ICONS[link.icon];
       if (path) {
         const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("class", "b");
         svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
         const p = document.createElementNS(SVG_NS, "path");
         p.setAttribute("d", path);
         svg.append(p);
         btn.append(svg);
-      } else {
-        btn.textContent = link.label.slice(0, 2).toUpperCase();
       }
+      // the name: VK in the window language; «Facebook (English)» is «Facebook» with the badge
+      const name = link.icon === "vk" ? t("soc_vk") : link.badge ? link.label.replace(/\s*\(.*\)$/, "") : link.label;
+      btn.append(el("span", null, name));
       if (link.badge) btn.append(el("span", "social__badge", link.badge));
       btn.onclick = () => openExternal(link.url);
       nav.append(btn);
@@ -1422,23 +1710,22 @@
     $("lang").onchange = (e) => { lang = e.target.value; storageSet("lang", lang); applyLang(); if (prefs.tray) setTray(true); };
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
-    // 0.8.0: «Графика и FPS» and its two cards
-    $("btn-gfx-open").onclick = openGfx;
-    $("btn-gfx-close").onclick = () => { $("gfx").hidden = true; };
-    document.querySelectorAll('input[name="gfx-preset"]').forEach((r) => { r.onchange = () => { if (r.checked) setGfxPreset(r.value); }; });
+    // 0.8.0: the graphics preset (main screen and «Настройки»), the texture budget, the two cards of «Компьютер и помощь»
+    document.querySelectorAll('input[name="preset"], input[name="gfx-preset"]').forEach((r) => { r.onchange = () => { if (r.checked) setGfxPreset(r.value); }; });
     document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.onchange = () => { if (r.checked) setBudgetMode(r.value); }; });
+    $("gfx-budget-level").oninput = renderBudgetValue;
     $("gfx-budget-level").onchange = (e) => setBudgetMode("manual", Number(e.target.value));
     $("btn-gfx-restore").onclick = restoreGfx;
-    $("btn-pc-open").onclick = openPc;
+    $("btn-pc-open").onclick = () => openPc(true);
     $("btn-pc-use").onclick = usePcPreset;
-    $("btn-pc-close").onclick = () => backToGfx("pc");
-    $("btn-texfix-open").onclick = openTexfix;
+    $("btn-pc-close").onclick = () => closeCard("pc");
+    $("btn-texfix-open").onclick = () => openTexfix(true);
     $("btn-texfix-do").onclick = doTexfix;
-    $("btn-texfix-close").onclick = () => { if (!texfixState.busy) backToGfx("texfix"); };
+    $("btn-texfix-close").onclick = () => { if (!texfixState.busy) closeCard("texfix"); };
     $("pref-netfix").onchange = (e) => setNetfix(e.target.checked);
-    $("btn-reset-open").onclick = openReset;
+    $("btn-reset-open").onclick = () => openReset(true);
     $("btn-reset-do").onclick = doReset;
-    $("btn-reset-close").onclick = () => { $("reset").hidden = true; };
+    $("btn-reset-close").onclick = () => { if (!resetBusy) closeCard("reset"); };
     $("btn-max").onclick = () => appWindow.toggleMaximize();
     $("btn-close").onclick = () => appWindow.close();
     $("play").onclick = play;
@@ -1461,26 +1748,48 @@
     $("btn-net-close").onclick = closeNet;
     $("btn-restart-play").onclick = () => { $("restart").hidden = true; play({ fromRestart: true }); };
     $("btn-restart-close").onclick = () => { $("restart").hidden = true; };
-    $("btn-hint-report").onclick = openReport;
+    $("btn-hint-report").onclick = () => openReport();
     $("btn-hint-hide").onclick = hideHint;
     $("btn-settings").onclick = openSettings;
     $("btn-settings-close").onclick = () => { $("settings").hidden = true; };
-    $("btn-report-open").onclick = openReport;
+    $("btn-report-open").onclick = () => openReport(true);
     $("btn-report-make").onclick = makeReport;
-    $("btn-report-close").onclick = () => { $("report").hidden = true; };
+    $("btn-report-close").onclick = () => closeCard("report");
     document.addEventListener("keydown", (e) => {
+      // the news card is a button for the keyboard too
+      if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[role=button][data-go]")) {
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
       if (e.key !== "Escape") return;
       if (!$("restart").hidden) $("restart").hidden = true;
-      else if (!$("reset").hidden) { if (!resetBusy) $("reset").hidden = true; }
+      else if (!$("reset").hidden) { if (!resetBusy) closeCard("reset"); }
       else if (!$("conflicts").hidden) $("btn-conflicts-later").click();
-      else if (!$("pc").hidden) backToGfx("pc");
-      else if (!$("texfix").hidden) { if (!texfixState.busy) backToGfx("texfix"); }
-      else if (!$("gfx").hidden) $("gfx").hidden = true;
-      else if (!$("report").hidden) $("report").hidden = true;
+      else if (!$("pc").hidden) closeCard("pc");
+      else if (!$("texfix").hidden) { if (!texfixState.busy) closeCard("texfix"); }
+      else if (!$("report").hidden) closeCard("report");
       else if (!$("settings").hidden) $("settings").hidden = true;
       else if (!$("net").hidden) closeNet();
+      else if (tab !== "home") showTab("home");
     });
     document.querySelectorAll(".tab").forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+    // 0.8.0: the tiles and cards: data-go — a tab, data-open — a card (the same as the buttons of «Настройки»)
+    const OPEN = {
+      net: () => { openNet(false); runNetCheck(); },
+      pc: () => openPc(),
+      texfix: () => openTexfix(),
+      report: () => openReport(),
+      reset: () => openReset(),
+      settings: openSettings
+    };
+    document.addEventListener("click", (e) => {
+      const target = e.target.closest && e.target.closest("[data-open], [data-go]");
+      if (!target || target.closest(".dialog")) return;
+      if (target.dataset.open) {
+        if (OPEN[target.dataset.open]) OPEN[target.dataset.open]();
+      } else showTab(target.dataset.go);
+    });
     document.addEventListener("contextmenu", (e) => e.preventDefault());
 
     cfg = await invoke("get_config");
@@ -1512,10 +1821,16 @@
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
     setTimeout(netfixAtStart, 2500);
+    // 0.8.0: the numbers of the tiles: the preset and the video memory at once, the PC check and the cache size a little later
+    // (only reads; after the connection check, so the start is not slower)
+    refreshGfx();
+    setTimeout(() => checkPc(true), 3000);
+    setTimeout(scanCacheQuietly, 6000);
+    rotateNews(false);
 
     setInterval(refreshStatus, STATUS_EVERY_MS);
     setInterval(refreshInfo, INFO_EVERY_MS);
-    setInterval(renderRestart, 15000);
+    setInterval(() => { renderRestart(); renderWorld(); }, 15000);
     setInterval(() => refreshFeed(false), 60000);
     setInterval(() => { if (!fivemInstalled && document.hasFocus()) refreshFivem(); }, FIVEM_POLL_MS);
 
@@ -1569,10 +1884,15 @@
     // (above the safe 50 % of the 8 GB card: the warning), &budget=off; &orig=1 — «Вернуть мои настройки» is there;
     // &fivem=open — FiveM is running; &nofile=1 — the game has no settings file yet; &vram=8 — the game on the 8 GB
     // card (the weaker one: the hint); &cache=0 — the server cache is empty; &restore=fail; &disk=low — little free space
+    // (0.8.0 design: «Графика» is a group of «Настройки», &card=gfx opens «Настройки»)
     if (["gfx", "pc", "texfix"].includes(card)) {
       setTimeout(() => document.getElementById("btn-settings").click(), 1500);
-      setTimeout(() => document.getElementById("btn-gfx-open").click(), 1800);
       if (card !== "gfx") setTimeout(() => document.getElementById(card === "pc" ? "btn-pc-open" : "btn-texfix-open").click(), 2300);
+    }
+    // 0.8.0: ?tab=news|rules|help|support — that tab after the start; ?world=0 — an older server without the weather vars,
+    // ?world=day — day, clear, no event; else night, blizzard, -24°, a helicopter crash in 12 minutes
+    if (["news", "rules", "help", "support"].includes(q.get("tab"))) {
+      setTimeout(() => document.getElementById("tab-" + q.get("tab")).click(), 1200);
     }
     const gfxRunning = q.get("fivem") === "open";
     const gfxOn8 = q.get("vram") === "8";
@@ -1848,7 +2168,11 @@
       if (cmd === "minimize_window") return null;
       if (cmd === "server_info") {
         const m = q.get("restart");
-        return { restartIn: m != null ? Number(m) * 60 - 20 : null };
+        const restartIn = m != null ? Number(m) * 60 - 20 : null;
+        const w = q.get("world");
+        if (w === "0") return { restartIn };
+        if (w === "day") return { restartIn, temp: -7, hour: 13, night: false, weather: "CLEAR" };
+        return { restartIn, temp: -24, hour: 23, night: true, weather: "BLIZZARD", event: "crash", eventIn: 12 * 60 - 5 };
       }
       if (cmd === "crash_hint") {
         const key = q.get("hint");

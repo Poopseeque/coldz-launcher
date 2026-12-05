@@ -3,12 +3,22 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.8.0 (не выпущено: ветка `feat/launcher-0-8-0-gfx`, версия в файлах ещё 0.7.6)
+## 0.8.0 (готово к выпуску: ветка `ui/v10-0512`, версия в файлах 0.8.0; не выпущено)
 
-- В настройках лаунчера карточка «Графика и FPS»: графику игры можно выбрать заранее («Картошка», «Средне», «Хорошо» или «Не трогать»), бюджет текстур FiveM: авто, вручную или не трогать. Там же проверка компьютера с советом и «Починить текстуры» (очистка кэша серверов FiveM).
-- EN: A "Graphics and FPS" card in the launcher settings: pick the game's graphics before joining ("Potato", "Medium", "Good" or "Don't change") and FiveM's texture budget: auto, manual or don't change. Also a PC check with a tip and "Fix textures" (clears FiveM's server cache).
-- ES: En los ajustes del lanzador, la tarjeta «Gráficos y FPS»: elige los gráficos del juego antes de entrar («Patata», «Medio», «Bueno» o «No tocar») y el presupuesto de texturas de FiveM: auto, manual o no tocar. Además, revisar el PC con un consejo y «Arreglar texturas» (borra la caché de servidores de FiveM).
-- PT-BR: Nas configurações do launcher, o cartão «Gráficos e FPS»: escolha os gráficos do jogo antes de entrar («Batata», «Médio», «Bom» ou «Não mexer») e o orçamento de texturas do FiveM: auto, manual ou não mexer. E também verificar o PC com uma dica e «Consertar texturas» (apaga o cache de servidores do FiveM).
+- Новый вид лаунчера: вкладки «Помощь» и «Поддержка», погода и ближайшее событие сервера, главная новость справа. В настройках графика при входе («Картошка», «Средне», «Хорошо» или «Не трогать») и бюджет текстур, проверка компьютера и «Починить текстуры».
+- EN: A new look for the launcher: "Help" and "Support" tabs, the server's weather and next event, the main news on the right. In the settings: graphics on join ("Potato", "Medium", "Good" or "Don't change") and the texture budget, a PC check and "Fix textures".
+- ES: Un nuevo aspecto del lanzador: pestañas «Ayuda» y «Apoyo», el clima del servidor y el próximo evento, la noticia principal a la derecha. En los ajustes: gráficos al entrar («Patata», «Medio», «Bueno» o «No tocar») y el presupuesto de texturas, revisar el PC y «Arreglar texturas».
+- PT-BR: Um novo visual do launcher: abas «Ajuda» e «Apoio», o clima do servidor e o próximo evento, a notícia principal à direita. Nas configurações: gráficos ao entrar («Batata», «Médio», «Bom» ou «Não mexer») e o orçamento de texturas, verificar o PC e «Consertar texturas».
+- Вид «вариант 10, правка 5» (макет Александра 05.12, README 7с): вкладки 01–05, плоская «Играть», ник в одну строку,
+  строка статуса с погодой, полоса FiveM с картинкой лагеря, шесть плиток, главная новость (первые 5 из `news.json`),
+  соцсети с подписями. «Графика и FPS» стала группой окна «Настройки и помощь» (две колонки). Вкладка «Поддержка»
+  (`ui/support.js`) без цен, каждая плитка открывает `support.html#…` на сайте из `launcher.config.json`. Плитка связи
+  называется «Связь» (не «Обход блокировок»: ПРАВИЛА и `no_questions_in_the_window`). Шрифты и картинки макета в
+  `ui/fonts`, `ui/img` (около 1,4 МБ), `ui/assets/bg.jpg` убран.
+- Погода и событие сервера: `server_info()` читает `/info.json` вместе с `/z_menu/online`, `parse_info_world`
+  (`coldz_temp`, `coldz_hour`, `coldz_clock`, `coldz_night`, `coldz_weather`, `coldz_event`, `coldz_event_at`); новые
+  поля `ServerInfo`: `temp`, `hour`, `clock`, `night`, `weather`, `event`, `eventIn`. «Через N мин» от `now` сервера,
+  прошедшее событие не показывается, старый сервер без vars: ячейки нет. Подписи по ключу на 4 языках.
 - Зачем: Александр 04.12: «текстур баджет и настройки мб заранее можно будет выставлять с какими входить потейто не
   потейто». Подробно: README 7р.
 - `gfx.rs`: перед запуском (FiveM не запущен) пресет пишется в `%APPDATA%\CitizenFX\gta5_settings.xml` (его FiveM даёт
@@ -21,7 +31,8 @@
   `server-cache-priv`; размер до очистки, только при закрытом FiveM), `sandbox.rs` (`COLDZ_SANDBOX`: проверка без
   изменений в Windows). В отчёте для поддержки строки про графику и компьютер.
 - Тесты: `gfx::tests`, `pccheck::tests`, `texfix::tests`, `sandbox::tests`, `texbudget::tests::manual_level`,
-  `budget_and_safe_levels`, `gfx_switches`, `gfx_in_the_window`, `every_invoke_is_registered` (165 тестов, 7 ручных).
+  `budget_and_safe_levels`, `gfx_switches`, `gfx_in_the_window` (графика теперь группа настроек), `every_invoke_is_registered`,
+  `world_from_the_server` (166 тестов, 7 ручных).
 
 ## 0.7.6
 

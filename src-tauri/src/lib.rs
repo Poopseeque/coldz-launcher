@@ -1329,6 +1329,24 @@ async fn route_pings() -> Vec<netcheck::RoutePing> {
 struct ServerInfo {
     /// Seconds until the announced restart (server clock, so a wrong PC clock does not matter). None: none announced.
     restart_in: Option<i64>,
+    // 0.8.0: the weather and the next event on the server for the status line (`/info.json` vars of winter-server
+    // z_menu server/worldinfo.lua, every one a string, "" = none). An older server has none of them: all None, the window
+    // hides the cell. The window says them in its own words by the keys (the server's label is not taken).
+    /// Air temperature, °C (`coldz_temp`, "-24").
+    temp: Option<i32>,
+    /// In-game hour 0–23 (`coldz_hour`).
+    hour: Option<u8>,
+    /// In-game time "HH:MM" (`coldz_clock`).
+    clock: Option<String>,
+    /// Night by the server's weather sync (`coldz_night`, "1"/"0").
+    night: Option<bool>,
+    /// The weather key, upper case (`coldz_weather`: BLIZZARD, SNOW, XMAS, SNOWLIGHT, FOGGY, OVERCAST, CLOUDS, CLEAR,
+    /// EXTRASUNNY...).
+    weather: Option<String>,
+    /// The next event, lower case (`coldz_event`: crash, plane, train, ifv, humvee, convoy, drone, squad, bighorde...).
+    event: Option<String>,
+    /// Seconds until it starts, by the server clock; None with no event or one whose time has come.
+    event_in: Option<i64>,
 }
 
 /// `/z_menu/online` (winter-server z_menu server/online.lua): { now, restartAt, ... }; 0.5.3 reads only the restart.
@@ -1340,7 +1358,49 @@ fn parse_online(v: &serde_json::Value) -> Option<ServerInfo> {
     let restart = v.get("restartAt").and_then(|r| r.as_i64()).unwrap_or(0);
     Some(ServerInfo {
         restart_in: (restart > now).then_some(restart - now),
+        ..ServerInfo::default()
     })
+}
+
+/// 0.8.0: the server clock of `/z_menu/online` (`now`), to count «через N мин» of the event like the restart.
+fn online_now(v: &serde_json::Value) -> Option<i64> {
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) {
+        return None;
+    }
+    v.get("now").and_then(|n| n.as_i64())
+}
+
+/// 0.8.0: the weather and the next event from `/info.json` vars into `info` (z_menu worldinfo.lua). FXServer gives every
+/// var as a string; "" and "0" mean none. Keys are checked (letters, digits, _), so the window only ever sees a short key
+/// it looks up in its own texts. `now`: the server clock if it answered `/z_menu/online`, else the PC clock.
+fn parse_info_world(v: &serde_json::Value, now: i64, info: &mut ServerInfo) {
+    let var = |name: &str| -> Option<String> {
+        let x = v.pointer(&format!("/vars/{name}"))?;
+        let s = x.as_str().map(|s| s.trim().to_string()).or_else(|| x.as_i64().map(|n| n.to_string()))?;
+        (!s.is_empty()).then_some(s)
+    };
+    let key = |s: String| -> Option<String> {
+        (s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(s)
+    };
+    info.temp = var("coldz_temp").and_then(|s| s.replace('\u{2212}', "-").parse::<i32>().ok()).filter(|t| (-90..=60).contains(t));
+    info.hour = var("coldz_hour").and_then(|s| s.parse::<u8>().ok()).filter(|h| *h < 24);
+    info.clock = var("coldz_clock").filter(|s| {
+        let b = s.as_bytes();
+        s.is_ascii() && b.len() == 5 && b[2] == b':' && s[..2].parse::<u8>().is_ok_and(|h| h < 24) && s[3..].parse::<u8>().is_ok_and(|m| m < 60)
+    });
+    info.night = var("coldz_night").and_then(|s| match s.as_str() {
+        "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
+    });
+    info.weather = var("coldz_weather").and_then(key).map(|s| s.to_ascii_uppercase());
+    let at = var("coldz_event_at").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+    let event = var("coldz_event").and_then(key).map(|s| s.to_ascii_lowercase());
+    // an event without a time, or whose time has come (it waits for players, the server is late): not shown
+    if let Some(event) = event.filter(|_| at > now) {
+        info.event = Some(event);
+        info.event_in = Some(at - now);
+    }
 }
 
 /// An older server without `/z_menu/online`: `vars.coldz_restart_at` of `/info.json` and the PC clock.
@@ -1349,20 +1409,34 @@ fn parse_info_restart(v: &serde_json::Value, local_now: i64) -> Option<i64> {
     (at > local_now).then_some(at - local_now)
 }
 
-/// The restart notice, through the chosen route (the window asks once a minute).
+/// The restart notice and (0.8.0) the weather and the next event, through the chosen route (the window asks once a minute).
+/// Both answers are asked at once: `/info.json` always (0.8.0: the world lives in its vars), `/z_menu/online` for the
+/// restart and the server clock.
 #[tauri::command]
 async fn server_info() -> ServerInfo {
     let Some(Target::Direct { host, port }) = route_address().map(|a| parse_address(&a)) else {
         return ServerInfo::default();
     };
     let base = format!("http://{host}:{port}");
-    if let Some(info) = get_json(&format!("{base}/z_menu/online")).await.as_ref().and_then(parse_online) {
-        return info;
+    let (online_url, info_url) = (format!("{base}/z_menu/online"), format!("{base}/info.json"));
+    let (online, info_json) = tokio::join!(get_json(&online_url), get_json(&info_url));
+    server_info_from(online.as_ref(), info_json.as_ref(), netcheck::unix_now() as i64)
+}
+
+/// The answers of `server_info` put together (tests: no network).
+fn server_info_from(online: Option<&serde_json::Value>, info_json: Option<&serde_json::Value>, local_now: i64) -> ServerInfo {
+    let server_now = online.and_then(online_now);
+    let mut info = match online.and_then(parse_online) {
+        Some(info) => info,
+        None => ServerInfo {
+            restart_in: info_json.and_then(|v| parse_info_restart(v, local_now)),
+            ..ServerInfo::default()
+        },
+    };
+    if let Some(v) = info_json {
+        parse_info_world(v, server_now.unwrap_or(local_now), &mut info);
     }
-    let restart_in = get_json(&format!("{base}/info.json"))
-        .await
-        .and_then(|v| parse_info_restart(&v, netcheck::unix_now() as i64));
-    ServerInfo { restart_in }
+    info
 }
 
 // ---------------------------------------------------------------- sign-in through the COLDZ server (0.4.0, signin.rs)
@@ -3602,6 +3676,60 @@ mod tests {
         assert_eq!(parse_info_restart(&serde_json::json!({ "vars": {} }), 1_000_000), None);
     }
 
+    /// 0.8.0: the weather and the next event for the status line from `/info.json` vars (winter-server z_menu
+    /// worldinfo.lua), «через N мин» by the server clock; an older server without them changes nothing.
+    #[test]
+    fn world_from_the_server() {
+        let online = serde_json::json!({ "ok": true, "now": 2_000_000, "restartAt": 2_000_600 });
+        let info = serde_json::json!({ "vars": {
+            "coldz_temp": "-24", "coldz_hour": "23", "coldz_clock": "23:40", "coldz_night": "1", "coldz_weather": "BLIZZARD",
+            "coldz_event": "crash", "coldz_event_at": "2000720", "coldz_event_label": "Обломки вертолёта", "sv_maxClients": "48"
+        } });
+        // the PC clock is an hour off: the server clock counts
+        let i = server_info_from(Some(&online), Some(&info), 2_003_600);
+        assert_eq!(i.restart_in, Some(600));
+        assert_eq!((i.temp, i.hour, i.clock.as_deref(), i.night), (Some(-24), Some(23), Some("23:40"), Some(true)));
+        assert_eq!((i.weather.as_deref(), i.event.as_deref(), i.event_in), (Some("BLIZZARD"), Some("crash"), Some(720)));
+        // the window gets camelCase and no server label
+        let js = serde_json::to_value(&i).unwrap();
+        assert_eq!(js["eventIn"], 720);
+        assert!(js.get("eventLabel").is_none() && js.get("event_in").is_none());
+
+        // the event has started or waits for players (its time has come): not shown; day; no temperature
+        let v = serde_json::json!({ "vars": { "coldz_temp": "", "coldz_hour": "12", "coldz_clock": "12:05", "coldz_night": "0",
+            "coldz_weather": "Clear", "coldz_event": "convoy", "coldz_event_at": "2000000" } });
+        let i = server_info_from(Some(&online), Some(&v), 1_000);
+        assert_eq!((i.temp, i.night, i.weather.as_deref()), (None, Some(false), Some("CLEAR")));
+        assert_eq!((i.event, i.event_in), (None, None));
+        // no event: "" and 0
+        let v = serde_json::json!({ "vars": { "coldz_weather": "SNOW", "coldz_event": "", "coldz_event_at": "0" } });
+        let i = server_info_from(Some(&online), Some(&v), 1_000);
+        assert_eq!((i.weather.as_deref(), i.event, i.event_in), (Some("SNOW"), None, None));
+
+        // no /z_menu/online: the restart and the event by the PC clock
+        let v = serde_json::json!({ "vars": { "coldz_restart_at": "5120", "coldz_event": "bighorde", "coldz_event_at": "5300" } });
+        let i = server_info_from(None, Some(&v), 5_000);
+        assert_eq!((i.restart_in, i.event.as_deref(), i.event_in), (Some(120), Some("bighorde"), Some(300)));
+
+        // an older server (no vars) or no /info.json: only the restart, the rest None
+        let old = serde_json::json!({ "vars": { "sv_maxClients": "48" } });
+        let i = server_info_from(Some(&online), Some(&old), 1_000);
+        assert_eq!(i, ServerInfo { restart_in: Some(600), ..ServerInfo::default() });
+        assert_eq!(server_info_from(Some(&online), None, 1_000), ServerInfo { restart_in: Some(600), ..ServerInfo::default() });
+        assert_eq!(server_info_from(None, None, 1_000), ServerInfo::default());
+
+        // junk is dropped, never passed on to the window
+        let bad = serde_json::json!({ "vars": { "coldz_temp": "холодно", "coldz_hour": "24", "coldz_clock": "9:5", "coldz_night": "maybe",
+            "coldz_weather": "<b>SNOW</b>", "coldz_event": "a b", "coldz_event_at": "9999999" } });
+        assert_eq!(server_info_from(None, Some(&bad), 1_000), ServerInfo::default());
+        let bad = serde_json::json!({ "vars": { "coldz_temp": "-999", "coldz_clock": "ёё:ёё" } });
+        assert_eq!(server_info_from(None, Some(&bad), 1_000), ServerInfo::default());
+        // a number instead of a string (another server) is taken too
+        let num = serde_json::json!({ "vars": { "coldz_temp": -7, "coldz_hour": 6 } });
+        let i = server_info_from(None, Some(&num), 1_000);
+        assert_eq!((i.temp, i.hour), (Some(-7), Some(6)));
+    }
+
     /// 0.5.0: the portable build is told by `portable.txt` next to the exe; data then lives in `data\` beside it.
     #[test]
     fn portable_marker() {
@@ -3836,7 +3964,7 @@ mod tests {
         let app = include_str!("../../ui/app.js");
         let html = include_str!("../../ui/index.html");
         let keys = [
-            "gfx_title", "gfx_open", "gfx_summary", "gfx_preset_title", "gfx_keep", "gfx_potato", "gfx_medium", "gfx_good",
+            "gfx_title", "gfx_open", "gfx_preset_title", "gfx_keep", "gfx_potato", "gfx_medium", "gfx_good",
             "gfx_keep_hint", "gfx_potato_hint", "gfx_medium_hint", "gfx_good_hint", "gfx_applies", "gfx_restore", "gfx_restored",
             "gfx_running", "gfx_restore_running", "gfx_restore_failed", "gfx_no_file", "launched_gfx", "budget_auto",
             "budget_manual", "budget_off", "budget_manual_hint", "budget_manual_high", "budget_off_hint", "gfx_vram",
@@ -3886,13 +4014,20 @@ mod tests {
             .collect();
         ids.sort();
         ids.dedup();
-        assert!(ids.len() >= 25, "{ids:?}");
+        // 0.8.0 «вариант 10»: the card #gfx, its two buttons and #gfx-summary are gone (the group is in the settings)
+        assert!(ids.len() >= 21, "{ids:?}");
         for id in &ids {
             assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "#{id} in index.html");
         }
-        for card in ["gfx", "pc", "texfix"] {
+        for card in ["pc", "texfix"] {
             assert!(html.contains(&format!("<div class=\"dialog\" id=\"{card}\" hidden>")), "{card}");
         }
+        // 0.8.0 «вариант 10»: the graphics are a group of «Настройки и помощь» (the dialog of the settings, closed until
+        // opened), not a card of their own
+        let settings = &html[html.find("<div class=\"dialog dialog--settings\" id=\"settings\" hidden>").expect("the settings dialog")..];
+        let gfx = settings.find("id=\"settings-gfx\"").expect("the graphics group in the settings");
+        assert!(!settings[1..gfx].contains("<div class=\"dialog\" id="), "the graphics group is inside the settings dialog");
+        assert!(!html.contains("id=\"gfx\""), "the old card of the graphics");
         // «Не трогать» is a choice of its own (the default), and so is «Не трогать» of the budget
         assert!(html.contains("name=\"gfx-preset\" value=\"\""));
         for v in ["potato", "medium", "good"] {

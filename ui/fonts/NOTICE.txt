@@ -1,0 +1,8 @@
+Шрифты вида F2 «в стиле сайта» (web/look.css), те же, что на coldz.vip (site/static/fonts):
+
+- JetBrains Mono (jbmono-*.woff2): Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- Onest (onest-*.woff2): Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
+- Roboto Flex (robotoflex-*.woff2, титры нового F2): Copyright 2017 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex)
+
+Все под SIL Open Font License, Version 1.1: https://openfontlicense.org (текст лицензии там же).
+Здесь только подмножества «кириллица» и «латиница» в woff2, без изменений.
