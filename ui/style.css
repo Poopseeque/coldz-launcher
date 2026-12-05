@@ -895,3 +895,22 @@ body:not([data-tab=home]) :is(.hero, .side, .tiles, .t-site) { display: none; }
 .social--b:is([data-icon=instagram], [data-icon=facebook]) > span:not(.social__badge) { display: none; }
 .social--b:is([data-icon=instagram], [data-icon=facebook]) { padding: 0 8px; gap: 5px; }
 
+
+/* 0.8.0: the title bar at 1120 (the default window) and up to 1240: the tabs, the language and «Настройки» without
+   overlapping in every language (ES/PT-BR are the longest): no version, tighter tabs; the numbers 01-05 stay */
+@media (max-width: 1240px) and (min-width: 861px) {
+    .titlebar { padding-left: 18px; }
+    .titlebar__name { margin-right: 10px; }
+    .titlebar__name small { display: none; }
+    .tabs { gap: 0; }
+    .tab { padding: 6px 9px; gap: 5px; }
+    #lang { margin-left: 8px; }
+    #btn-settings { padding: 0 10px; }
+}
+/* below 1060 the label «Настройки» becomes the icon only (its name stays in the tooltip) */
+@media (max-width: 1060px) and (min-width: 861px) {
+    #btn-settings .winbtn__label { display: none; }
+    #btn-settings { padding: 0; }
+}
+/* 861-940 (the window made narrow by hand): the tabs without the numbers, as below 860 */
+@media (max-width: 940px) and (min-width: 861px) { .tab i { display: none; } }
