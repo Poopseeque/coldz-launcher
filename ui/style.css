@@ -421,6 +421,10 @@ button, select { font: inherit; color: inherit; }
 .check { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; color: var(--muted); line-height: 1.45; cursor: pointer; }
 .check input { margin: 3px 0 0; accent-color: var(--blood-hi); flex: none; }
 .settings__list .check { margin: 0; }
+/* 3.12 (Александр: «переписать»): заголовок строки и одна короткая подсказка под ним */
+.check__text { display: flex; flex-direction: column; gap: 2px; }
+.check__text b { color: var(--ink); font-weight: 600; }
+.check__text small { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .filelist li { grid-template-columns: 16px minmax(0, 1fr) auto; }
 .filelist li span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #report-result[data-state="ok"] { color: #c9f5d9; }
