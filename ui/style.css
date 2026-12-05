@@ -514,6 +514,8 @@ body:not([data-tab=home]) :is(.hero, .side, .tiles, .t-site) { display: none; }
 #news-list .item:first-child h3 { font-size: 19px; }
 #news-list .item:first-child p { -webkit-line-clamp: 5; align-self: start; }
 #news-list .item:first-child.is-open p { -webkit-line-clamp: unset; }
+/* 0.8.1: открытая главная новость: картинка своей высоты сверху слева, а не на весь текст */
+#news-list .item:first-child.is-open img { grid-row: 1 / span 4; align-self: start; height: auto; min-height: 0; aspect-ratio: 4 / 3; position: sticky; top: 0; }
 /* правила: 8 правил сервера в две колонки, наказание меткой рядом с названием */
 #rules-list .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rules li { align-items: flex-start; }
