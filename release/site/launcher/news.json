@@ -156,6 +156,23 @@
       }
     },
     {
+      "id": "launcher-0.8.0",
+      "date": "2026-12-05",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.8.0: новый вид",
+        "en": "Launcher 0.8.0: a new look",
+        "es": "Lanzador 0.8.0: un nuevo aspecto",
+        "pt-BR": "Launcher 0.8.0: um novo visual"
+      },
+      "body": {
+        "ru": "Лаунчер 0.8.0: новый вид, погода и ближайшее событие сервера прямо на главной, вкладки «Помощь» и «Поддержка». Графику можно выбрать до входа, а «Починить текстуры» чистит кэш FiveM в один клик. Лаунчер обновится сам.",
+        "en": "Launcher 0.8.0: a new look, the server's weather and next event right on the main screen, \"Help\" and \"Support\" tabs. Pick your graphics before joining, and \"Fix textures\" clears FiveM's cache in one click. The launcher updates itself.",
+        "es": "Lanzador 0.8.0: un nuevo aspecto, el clima del servidor y el próximo evento en la pantalla principal, pestañas «Ayuda» y «Apoyo». Elige los gráficos antes de entrar, y «Arreglar texturas» borra la caché de FiveM con un clic. El lanzador se actualiza solo.",
+        "pt-BR": "Launcher 0.8.0: um novo visual, o clima do servidor e o próximo evento na tela principal, abas «Ajuda» e «Apoio». Escolha os gráficos antes de entrar, e «Consertar texturas» limpa o cache do FiveM com um clique. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "update-2026-11-30-alpha9999",
       "date": "2026-11-30",
       "pinned": false,
@@ -878,5 +895,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-05T03:38:21Z"
+  "signedAt": "2026-12-05T19:40:27Z"
 }
