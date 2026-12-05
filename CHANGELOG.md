@@ -3,6 +3,26 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.8.0 (не выпущено: ветка `feat/launcher-0-8-0-gfx`, версия в файлах ещё 0.7.6)
+
+- В настройках лаунчера карточка «Графика и FPS»: графику игры можно выбрать заранее («Картошка», «Средне», «Хорошо» или «Не трогать»), бюджет текстур FiveM: авто, вручную или не трогать. Там же проверка компьютера с советом и «Починить текстуры» (очистка кэша серверов FiveM).
+- EN: A "Graphics and FPS" card in the launcher settings: pick the game's graphics before joining ("Potato", "Medium", "Good" or "Don't change") and FiveM's texture budget: auto, manual or don't change. Also a PC check with a tip and "Fix textures" (clears FiveM's server cache).
+- ES: En los ajustes del lanzador, la tarjeta «Gráficos y FPS»: elige los gráficos del juego antes de entrar («Patata», «Medio», «Bueno» o «No tocar») y el presupuesto de texturas de FiveM: auto, manual o no tocar. Además, revisar el PC con un consejo y «Arreglar texturas» (borra la caché de servidores de FiveM).
+- PT-BR: Nas configurações do launcher, o cartão «Gráficos e FPS»: escolha os gráficos do jogo antes de entrar («Batata», «Médio», «Bom» ou «Não mexer») e o orçamento de texturas do FiveM: auto, manual ou não mexer. E também verificar o PC com uma dica e «Consertar texturas» (apaga o cache de servidores do FiveM).
+- Зачем: Александр 04.12: «текстур баджет и настройки мб заранее можно будет выставлять с какими входить потейто не
+  потейто». Подробно: README 7р.
+- `gfx.rs`: перед запуском (FiveM не запущен) пресет пишется в `%APPDATA%\CitizenFX\gta5_settings.xml` (его FiveM даёт
+  игре: `fxd:/gta5_settings.xml`): только поля качества в `<graphics>`, только текст значений, остальной файл байт в байт;
+  ваши значения до первой правки в `gta5_settings.xml.coldz-orig`, «Вернуть мои настройки» возвращает только их. По
+  умолчанию «Не трогать». Выключатель без выпуска `news.json → "gfx": { "preset": false }`.
+- `texbudget.rs`: режимы «Авто» (как 0.7.6, видеопамять карты, на которой идёт игра), «Вручную» (ровно уровень, вверх и
+  вниз, с подсказкой потолка для карты), «Не трогать»; видеопамять «как на коробке» (32 ГБ, а не 31).
+- `pccheck.rs` (проверка компьютера, только читает), `texfix.rs` (кэш серверов FiveM: `server-cache`,
+  `server-cache-priv`; размер до очистки, только при закрытом FiveM), `sandbox.rs` (`COLDZ_SANDBOX`: проверка без
+  изменений в Windows). В отчёте для поддержки строки про графику и компьютер.
+- Тесты: `gfx::tests`, `pccheck::tests`, `texfix::tests`, `sandbox::tests`, `texbudget::tests::manual_level`,
+  `budget_and_safe_levels`, `gfx_switches`, `gfx_in_the_window`, `every_invoke_is_registered` (165 тестов, 7 ручных).
+
 ## 0.7.6
 
 - Перед запуском лаунчер поднимает в FiveM «Extended Texture Budget» под вашу видеокарту (12 ГБ видеопамяти и больше: до максимума, 8 ГБ: до середины), чтобы текстуры реже пропадали и мылились. Ниже он его не опускает никогда, выключается в настройках лаунчера.
@@ -13,7 +33,7 @@
   (RTX 3060 12 ГБ). Бюджет текстур FiveM от видеокарты не зависит: 3000 МиБ × (1 + ползунок/12), у ползунка 0 это 2,93 ГиБ
   на всех картах, у 10 — 5,37 ГиБ, у 20 (максимум) — 7,81 ГиБ.
 - `texbudget.rs`: видеопамять самой большой видеокарты (DXGI, программные адаптеры мимо); от 11,5 ГиБ (карта 12 ГБ) ступень
-  20, от 7,5 ГиБ (8 ГБ) ступень 10, меньше — файл не трогаем. `%APPDATA%\CitizenFXivem.cfg`, строка
+  20, от 7,5 ГиБ (8 ГБ) ступень 10, меньше — файл не трогаем. `%APPDATA%\CitizenFX\fivem.cfg`, строка
   `seta "vid_budgetScale" "N"` (так её пишет сам FiveM): только поднимаем, копия `fivem.cfg.coldz-bak` перед правкой, запись
   через `fivem.cfg.coldz-tmp` и переименование, остальные байты как были. Нет файла — не создаём; только для чтения или UTF-16 —
   не трогаем. Только когда FiveM не запущен (`Decision::Launch`), рядом с записью сборки игры (README 7м). Подробно — README 7п.

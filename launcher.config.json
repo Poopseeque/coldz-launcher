@@ -78,6 +78,9 @@
   "texBudget": {
     "preset": true
   },
+  "gfx": {
+    "preset": true
+  },
   "gameStorage": [
     {
       "build": 3258,

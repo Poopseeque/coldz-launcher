@@ -21,23 +21,32 @@
 //!   * 0.7.6: before starting FiveM raises FiveM's «Extended Texture Budget» (`vid_budgetScale` in
 //!     `%APPDATA%\CitizenFX\fivem.cfg`) for the graphics card: 12 GB and more — the maximum, 8 GB — the middle, less —
 //!     not touched; only raised, a copy of the file first, a switch in «Настройки» (texbudget.rs),
+//!   * 0.8.0: «Графика» in «Настройки» (README 7р): before FiveM starts sets the game's graphics preset the player picked
+//!     («Картошка», «Средне», «Хорошо»; «Не трогать» by default) in `%APPDATA%\CitizenFX\gta5_settings.xml`: only the
+//!     quality fields, the player's own values kept for «Вернуть мои настройки» (gfx.rs); the texture budget by the card,
+//!     by hand or not at all (texbudget.rs); «Проверка компьютера» (pccheck.rs); «Починить текстуры» empties FiveM's
+//!     server cache on request (texfix.rs); a test run that cannot change the PC: `COLDZ_SANDBOX` (sandbox.rs),
 //!   * updates itself through the Tauri updater (signed with our own key).
 
 mod conflicts;
 mod fivem;
 mod gamebuild;
+mod gfx;
 mod hosts;
 mod netcheck;
 mod nick;
+mod pccheck;
 mod reset;
 mod route;
 mod running;
+mod sandbox;
 mod shellrun;
 mod signin;
 mod startup;
 mod storage;
 mod support;
 mod texbudget;
+mod texfix;
 mod tunnel;
 mod window;
 mod zapret;
@@ -125,6 +134,10 @@ struct Config {
     /// anybody. `texBudget.preset` in news.json wins. The player's own switch is in «Настройки» (settings.json).
     #[serde(default)]
     tex_budget: GameBuildSwitch,
+    /// 0.8.0 (gfx.rs): `{"preset": false}` — «Графика при входе» does not touch gta5_settings.xml for anybody (whatever
+    /// the players picked). `gfx.preset` in news.json wins.
+    #[serde(default)]
+    gfx: GameBuildSwitch,
 }
 
 /// 0.5.4: the remote switch for writing CitizenFX.ini (gamebuild.rs).
@@ -283,6 +296,17 @@ fn tex_budget_of_feed(v: &serde_json::Value) -> Option<bool> {
     v.get("texBudget").and_then(|g| g.get("preset")).and_then(|p| p.as_bool())
 }
 
+/// 0.8.0: `gfx.preset` from news.json. `None` = no such key (or not true/false): launcher.config.json decides.
+fn remote_gfx() -> &'static RwLock<Option<bool>> {
+    static S: OnceLock<RwLock<Option<bool>>> = OnceLock::new();
+    S.get_or_init(|| RwLock::new(None))
+}
+
+/// `gfx.preset` of a news file: Some only for a real true/false.
+fn gfx_of_feed(v: &serde_json::Value) -> Option<bool> {
+    v.get("gfx").and_then(|g| g.get("preset")).and_then(|p| p.as_bool())
+}
+
 /// FiveM's override files in use (storage.rs `clean`): from news.json, or the built-in ones.
 fn effective_storage() -> Vec<storage::Entry> {
     let remote = remote_storage().read().ok().and_then(|g| g.clone());
@@ -355,6 +379,10 @@ fn apply_feed(v: &serde_json::Value) {
     // 0.7.6: `texBudget: {"preset": false}` — fivem.cfg is not touched; missing or not true/false = built-in
     if let Ok(mut slot) = remote_tex_budget().write() {
         *slot = tex_budget_of_feed(v);
+    }
+    // 0.8.0: `gfx: {"preset": false}` — gta5_settings.xml is not touched; missing or not true/false = built-in
+    if let Ok(mut slot) = remote_gfx().write() {
+        *slot = gfx_of_feed(v);
     }
 }
 
@@ -621,6 +649,17 @@ struct PlayResult {
     /// 0.7.6: the launcher has just raised FiveM's texture budget (texbudget.rs): the window says so in one line.
     #[serde(skip_serializing_if = "Option::is_none")]
     budget: Option<BudgetRaised>,
+    /// 0.8.0: the launcher has just set the graphics preset the player picked (gfx.rs): one more line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gfx: Option<GfxApplied>,
+}
+
+/// 0.8.0: the preset written just now («potato» | «medium» | «good») and how many fields changed.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct GfxApplied {
+    preset: &'static str,
+    changed: u32,
 }
 
 /// 0.7.6: what the window says after «Играть»: the slider as FiveM shows it and the video memory, in whole GB.
@@ -672,6 +711,10 @@ const BUILD_ASK_FOR: Duration = Duration::from_secs(120);
 /// file it does not have yet (storage.rs): the window then downloads it first (`storage_download`).
 #[tauri::command]
 async fn game_build(app: AppHandle) -> GameBuild {
+    // 0.8.0: a test run (sandbox.rs) asks nothing and prepares no download
+    if sandbox::on() {
+        return GameBuild::default();
+    }
     let Some(Target::Direct { host, port }) = route_address().map(|a| parse_address(&a)) else {
         return GameBuild::default();
     };
@@ -744,6 +787,9 @@ fn download_client() -> reqwest::Client {
 /// "bad" | "space" | "disk" | "busy" | "none" (nothing to download any more).
 #[tauri::command]
 async fn storage_download(app: AppHandle) -> Result<(), String> {
+    if sandbox::on() {
+        return Err("cancelled".into());
+    }
     let job = build_ask()
         .lock()
         .ok()
@@ -852,14 +898,17 @@ fn sync_game_build(app: &AppHandle, exe: &std::path::Path, address: &str) -> boo
 /// 0.7.6: right before FiveM starts (FiveM not running): FiveM's «Extended Texture Budget» for the graphics card
 /// (texbudget.rs). Off in «Настройки» or by `texBudget.preset: false` — not touched. Some: raised just now (the window
 /// says so). Everything goes to fivem-search.log; an error only there, FiveM starts as before.
+/// 0.8.0: the mode of «Графика» (`texBudgetMode`): «Авто» as above, «Вручную» exactly the chosen level, «Не трогать».
 fn sync_tex_budget(app: &AppHandle) -> Option<BudgetRaised> {
     let title = "«Играть»: бюджет текстур FiveM (fivem.cfg)";
     let log = search_log_path(app);
-    let player_off = settings_path(app).map(|p| nick::load(&p).tex_budget_off).unwrap_or(false);
+    let s = settings_path(app).map(|p| nick::load(&p)).unwrap_or_default();
+    let mode = texbudget::mode_of(&s.tex_budget_mode, s.tex_budget_level, s.tex_budget_off);
+    let player_off = mode == texbudget::Mode::Off;
     let remote = remote_tex_budget().read().ok().and_then(|g| *g);
     if player_off || !preset_on(remote, &config().tex_budget) {
         if let Some(log) = &log {
-            let why = if player_off { "выключено в настройках лаунчера" } else { "выключено: texBudget.preset = false" };
+            let why = if player_off { "«Не трогать» в настройках лаунчера" } else { "выключено: texBudget.preset = false" };
             fivem::write_log(log, title, &[why.to_string()]);
         }
         return None;
@@ -870,7 +919,10 @@ fn sync_tex_budget(app: &AppHandle) -> Option<BudgetRaised> {
         }
         return None;
     };
-    let outcome = texbudget::sync(&path, texbudget::vram());
+    let outcome = match mode {
+        texbudget::Mode::Manual(level) => texbudget::set_level(&path, level),
+        _ => texbudget::sync(&path, texbudget::vram()),
+    };
     if let Some(log) = &log {
         let mut lines = vec![format!("файл: {}", path.display())];
         lines.extend(texbudget::log_lines(&outcome));
@@ -881,12 +933,70 @@ fn sync_tex_budget(app: &AppHandle) -> Option<BudgetRaised> {
         .map(|(scale, vram)| BudgetRaised { percent: texbudget::percent(scale), vram_gb: texbudget::gigabytes(vram) })
 }
 
+/// 0.8.0: right before FiveM starts (no FiveM process): the graphics preset the player picked (gfx.rs). «Не трогать»
+/// (the default) or `gfx.preset: false` — not touched. Some: written just now (the window says so). Everything goes to
+/// fivem-search.log; an error only there, FiveM starts as before.
+fn sync_gfx(app: &AppHandle) -> Option<GfxApplied> {
+    let preset = settings_path(app).and_then(|p| gfx::Preset::of_key(&nick::load(&p).gfx_preset))?;
+    let title = "«Играть»: графика игры (gta5_settings.xml)";
+    let log = search_log_path(app);
+    let remote = remote_gfx().read().ok().and_then(|g| *g);
+    if !preset_on(remote, &config().gfx) {
+        if let Some(log) = &log {
+            fivem::write_log(log, title, &["выключено: gfx.preset = false".to_string()]);
+        }
+        return None;
+    }
+    let Some(path) = gfx::settings_path() else {
+        if let Some(log) = &log {
+            fivem::write_log(log, title, &["нет %APPDATA%: не трогаем".to_string()]);
+        }
+        return None;
+    };
+    let outcome = gfx::apply(&path, preset, texbudget::vram());
+    if let Some(log) = &log {
+        let mut lines = vec![format!("файл: {}", path.display())];
+        lines.extend(gfx::log_lines(&outcome, preset));
+        fivem::write_log(log, title, &lines);
+    }
+    match outcome {
+        gfx::Outcome::Written { changes, .. } => Some(GfxApplied { preset: preset.key(), changed: changes.len() as u32 }),
+        _ => None,
+    }
+}
+
+/// 0.8.0: a FiveM process runs (the game's files and FiveM's cache are FiveM's then). The sandbox: only when it says so.
+fn fivem_running_now() -> bool {
+    if sandbox::on() {
+        return sandbox::fivem_running();
+    }
+    running::state_of(&running::processes()).count > 0
+}
+
+/// 0.8.0, the sandbox (sandbox.rs): what «Играть» writes before FiveM starts, into the sandbox folder; nothing is
+/// started, nothing handed to Windows.
+fn play_dry(app: &AppHandle) -> PlayResult {
+    if sandbox::fivem_running() {
+        return PlayResult { action: "passed", build: false, budget: None, gfx: None };
+    }
+    let budget = sync_tex_budget(app);
+    let gfx = sync_gfx(app);
+    if let Some(log) = search_log_path(app) {
+        fivem::write_log(&log, "«Играть» в песочнице (COLDZ_SANDBOX): FiveM не запускаем", &[]);
+    }
+    PlayResult { action: "launched", build: false, budget, gfx }
+}
+
 /// Starts the real FiveM client and tells it to join our server (running.rs: not a second time).
 /// Errors for the UI: no_address, fivem_missing, fivem_stuck (FiveM processes without a game window), launch_failed,
 /// link_blocked (25.11.2026: the fivem:// link could not be handed to the shell; we never start FiveM.exe with
 /// the link ourselves — the game refuses and its Cfx session stays open).
 #[tauri::command]
 fn play(app: AppHandle) -> Result<PlayResult, String> {
+    // 0.8.0: a test run (sandbox.rs): dry, only the files of its folder
+    if sandbox::on() {
+        return Ok(play_dry(&app));
+    }
     // 0.3.5: the route chosen right before (choose_route): the main server or a reserve route
     let Some(address) = route_address() else {
         return Err("no_address".into());
@@ -907,8 +1017,9 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     }
     let mut build = false;
     let mut budget = None;
+    let mut gfx = None;
     let action = match decision {
-        running::Decision::Starting => return Ok(PlayResult { action: "starting", build, budget: None }),
+        running::Decision::Starting => return Ok(PlayResult { action: "starting", build, budget: None, gfx: None }),
         running::Decision::Stuck => return Err("fivem_stuck".into()),
         running::Decision::PassLink => "passed",
         running::Decision::Launch => {
@@ -930,6 +1041,8 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
             }
             // 0.7.6: FiveM's texture budget for the graphics card, before FiveM reads fivem.cfg (texbudget.rs)
             budget = sync_tex_budget(&app);
+            // 0.8.0: the graphics preset the player picked, before the game reads gta5_settings.xml (gfx.rs)
+            gfx = sync_gfx(&app);
             "launched"
         }
     };
@@ -951,7 +1064,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
                 if let Some(log) = search_log_path(&app) {
                     fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
                 }
-                return Ok(PlayResult { action, build, budget });
+                return Ok(PlayResult { action, build, budget, gfx });
             }
             Err(why) => {
                 if let Some(log) = search_log_path(&app) {
@@ -968,7 +1081,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
         let explorer = std::path::Path::new(&windir).join("explorer.exe");
         if handler_ok && std::process::Command::new(&explorer).arg(&url).spawn().is_ok() {
-            return Ok(PlayResult { action, build, budget });
+            return Ok(PlayResult { action, build, budget, gfx });
         }
         // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
         // shell or a web browser»): no fallback to `FiveM.exe "<link>"` any more. That call is exactly what the
@@ -991,7 +1104,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     {
         app.opener()
             .open_url(&url, None::<&str>)
-            .map(|_| PlayResult { action, build, budget })
+            .map(|_| PlayResult { action, build, budget, gfx })
             .map_err(|_| "launch_failed".to_string())
     }
 }
@@ -1011,6 +1124,9 @@ fn fivem_state() -> &'static str {
 /// "Close FiveM" after fivem_stuck: ends every FiveM process. (closed, failed) — failed: FiveM runs as administrator.
 #[tauri::command]
 fn close_fivem() -> (u32, u32) {
+    if sandbox::on() {
+        return (0, 0);
+    }
     let result = running::close_matching(running::is_fivem);
     if let Ok(mut g) = last_launch().lock() {
         *g = None;
@@ -1528,6 +1644,10 @@ const CONNECT_NOTICE: Duration = Duration::from_millis(1200);
 /// loopback addresses), cancelled (the player said no to the prompt), failed.
 #[tauri::command]
 async fn signin_enable(app: AppHandle) -> Result<SigninStatus, String> {
+    // 0.8.0: a test run never touches the hosts file
+    if sandbox::on() {
+        return Err("cancelled".into());
+    }
     if signin_lock().active {
         return Ok(signin_status_now());
     }
@@ -1608,6 +1728,9 @@ fn signin_is_off(app: &AppHandle, why: &str) {
 /// forwarder (Err("cancelled")).
 #[tauri::command]
 async fn signin_disable(app: AppHandle) -> Result<SigninStatus, String> {
+    if sandbox::on() {
+        return Err("cancelled".into());
+    }
     let handle = app.clone();
     let removed = tauri::async_runtime::spawn_blocking(move || release_block(&handle, true))
         .await
@@ -1624,6 +1747,9 @@ async fn signin_disable(app: AppHandle) -> Result<SigninStatus, String> {
 
 /// At the launcher's exit, on the main thread: the block must not outlive the forwarder.
 fn signin_cleanup(app: &AppHandle) {
+    if sandbox::on() {
+        return;
+    }
     let active = { signin_lock().active };
     if !active && hosts::installed().is_none() {
         return;
@@ -1647,6 +1773,10 @@ fn signin_before_update(app: &AppHandle) {
 /// address and a tunnel answers; otherwise the block is removed (one prompt, the window says why first), so the sign-in
 /// hosts never point at a port nobody listens on.
 async fn signin_resume(app: AppHandle) {
+    // 0.8.0: a test run leaves the hosts file to the real launcher
+    if sandbox::on() {
+        return;
+    }
     // 0.5.7: after a crash the elevated copy of the last run may be just taking the block out
     if hosts::installed().is_some() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -1816,6 +1946,10 @@ fn netfix_conflicts(app: AppHandle) -> Vec<conflicts::Found> {
 
 #[tauri::command]
 async fn netfix_start(app: AppHandle, stop_others: Option<bool>) -> Result<NetfixStatus, String> {
+    // 0.8.0: a test run starts nothing (winws, services)
+    if sandbox::on() {
+        return Err("cancelled".into());
+    }
     let stop_others = stop_others.unwrap_or(false);
     if netfix_status_now(&app).active && !(stop_others && net_run().external) {
         return Ok(netfix_status_now(&app));
@@ -1912,6 +2046,9 @@ async fn netfix_start(app: AppHandle, stop_others: Option<bool>) -> Result<Netfi
 /// «Удалить FiveM начисто» in «Настройки» (reset.rs). Writes what went where into fivem-search.log.
 #[tauri::command]
 async fn fivem_reset(app: AppHandle, entitlements: bool) -> reset::Outcome {
+    if sandbox::on() {
+        return reset::Outcome::default();
+    }
     let out = tauri::async_runtime::spawn_blocking(move || reset::run(entitlements)).await.unwrap_or_default();
     if let Ok(mut g) = last_launch().lock() {
         *g = None;
@@ -1989,6 +2126,10 @@ async fn nick_endpoint(target: &Target) -> Option<String> {
 #[tauri::command]
 async fn send_nick(app: AppHandle, nick: String) -> Result<nick::NickResult, String> {
     let wanted = nick::check(&nick).map_err(str::to_string)?;
+    // 0.8.0: a test run does not tell the server anything
+    if sandbox::on() {
+        return Ok(nick::NickResult::unreachable(&wanted));
+    }
     let (saved, _) = update_settings(&app, |s| {
         if s.launcher_id.is_empty() {
             s.launcher_id = nick::new_launcher_id();
@@ -2260,9 +2401,20 @@ async fn support_create(app: AppHandle, with_dump: bool) -> Result<SupportDone, 
             format!("Вход через сервер COLDZ: {}", if route_on { "включён" } else { "выключен" }),
             format!("FiveM.exe указан вручную: {}", if s.fivem_path.is_empty() { "нет" } else { "да" }),
         ];
+        // 0.8.0: «Графика»: what «Играть» sets, and the PC (pccheck.rs)
+        let mut extra = extra;
+        let prefs = prefs_of(&s);
+        extra.push(format!(
+            "Графика при входе: {}; бюджет текстур: {}{}",
+            if prefs.gfx_preset.is_empty() { "не трогать" } else { prefs.gfx_preset },
+            prefs.tex_budget_mode,
+            if prefs.tex_budget_mode == "manual" { format!(" {}", prefs.tex_budget_level) } else { String::new() }
+        ));
+        extra.extend(pccheck::report_lines(&pccheck::report(exe.as_deref())));
         let system = support::system_text(&version, &facts, hint.as_ref(), &dumps, &extra);
         let bytes = support::build(&plan, &system, with_dump, &support::Scrub::of_this_pc(keep));
-        let desk = support::desktop_dir().ok_or_else(|| "no_desktop".to_string())?;
+        // 0.8.0: a test run keeps the zip in its own folder
+        let desk = sandbox::root().or_else(support::desktop_dir).ok_or_else(|| "no_desktop".to_string())?;
         let stamp = fivem::utc_stamp(netcheck::unix_now());
         // «2026-11-18 22:30:05 UTC» -> «20261118-223005»
         let compact: String = stamp.chars().filter(|c| c.is_ascii_digit()).take(14).collect();
@@ -2271,10 +2423,13 @@ async fn support_create(app: AppHandle, with_dump: bool) -> Result<SupportDone, 
         std::fs::write(&path, &bytes).map_err(|_| "write_failed".to_string())?;
         #[cfg(windows)]
         {
+            // 0.8.0: a test run opens no Explorer
             let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-            let _ = std::process::Command::new(std::path::Path::new(&windir).join("explorer.exe"))
-                .arg(format!("/select,{}", path.display()))
-                .spawn();
+            if !sandbox::on() {
+                let _ = std::process::Command::new(std::path::Path::new(&windir).join("explorer.exe"))
+                    .arg(format!("/select,{}", path.display()))
+                    .spawn();
+            }
         }
         Ok(SupportDone { path: path.display().to_string(), name, size: bytes.len() as u64 })
     })
@@ -2336,6 +2491,9 @@ fn download_in_background(app: &AppHandle, update: tauri_plugin_updater::Update)
 /// questions (NSIS «passive»: only a progress bar) and the launcher is not started again. The installer exits this
 /// process itself.
 fn install_on_exit(app: &AppHandle) {
+    if sandbox::on() {
+        return;
+    }
     let Some((update, bytes)) = ready_lock(app).take() else { return };
     if let Some(log) = net_log_path(app) {
         fivem::write_log(&log, &format!("обновление {} ставится при закрытии лаунчера", update.version), &[]);
@@ -2345,6 +2503,10 @@ fn install_on_exit(app: &AppHandle) {
 
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    // 0.8.0: a test run neither asks nor downloads updates
+    if sandbox::on() {
+        return Ok(None);
+    }
     let update = app
         .updater()
         .map_err(|e| e.to_string())?
@@ -2372,6 +2534,9 @@ fn update_ready(app: AppHandle) -> Option<String> {
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
+    if sandbox::on() {
+        return Err("no_update".into());
+    }
     if portable_dir().is_some() {
         return Err("portable".into());
     }
@@ -2446,6 +2611,18 @@ fn restore_window(app: &AppHandle) {
     if p.maximized {
         let _ = w.maximize();
     }
+    // 0.8.0: a test run (sandbox.rs) next to a running game: shown without taking the focus, or not at all
+    if sandbox::hidden() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        if let Some(hwnd) = w.hwnd().ok().filter(|_| sandbox::on()) {
+            use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            return;
+        }
+    }
     let _ = w.show();
     let _ = w.set_focus();
 }
@@ -2477,16 +2654,29 @@ fn save_window(app: &AppHandle) {
 
 const TRAY_ID: &str = "coldz";
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 struct Prefs {
     tray: bool,
-    /// 0.7.6: «Бюджет текстур FiveM под видеокарту» (texbudget.rs): on unless the player turned it off.
+    /// 0.7.6: «Бюджет текстур FiveM под видеокарту» (texbudget.rs): on unless the player turned it off. 0.8.0: the mode is
+    /// not «Не трогать».
     tex_budget: bool,
+    /// 0.8.0: "auto" | "manual" | "off" and the level of «Вручную» (0..20).
+    tex_budget_mode: &'static str,
+    tex_budget_level: u32,
+    /// 0.8.0: «Графика при входе»: "" («Не трогать») | "potato" | "medium" | "good".
+    gfx_preset: &'static str,
 }
 
 fn prefs_of(s: &nick::Settings) -> Prefs {
-    Prefs { tray: s.tray, tex_budget: !s.tex_budget_off }
+    let mode = texbudget::mode_of(&s.tex_budget_mode, s.tex_budget_level, s.tex_budget_off);
+    Prefs {
+        tray: s.tray,
+        tex_budget: mode != texbudget::Mode::Off,
+        tex_budget_mode: mode.key(),
+        tex_budget_level: s.tex_budget_level.min(texbudget::MAX),
+        gfx_preset: gfx::Preset::of_key(&s.gfx_preset).map_or("", |p| p.key()),
+    }
 }
 
 #[tauri::command]
@@ -2494,11 +2684,150 @@ fn get_prefs(app: AppHandle) -> Prefs {
     prefs_of(&settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default())
 }
 
-/// 0.7.6: «Бюджет текстур FiveM под видеокарту» in «Настройки»: saved in settings.json, used by the next «Играть».
+/// 0.8.0: «Бюджет текстур» in «Графика»: `mode` "auto" | "manual" | "off", `level` for «Вручную» (0..20); saved in
+/// settings.json (the 0.7.6 switch kept in step), used by the next «Играть».
 #[tauri::command]
-fn set_tex_budget(app: AppHandle, on: bool) -> Prefs {
-    let (saved, _) = update_settings(&app, |s| s.tex_budget_off = !on);
+fn set_tex_budget_mode(app: AppHandle, mode: String, level: Option<u32>) -> Prefs {
+    let (saved, _) = update_settings(&app, |s| {
+        let m = texbudget::mode_of(&mode, level.unwrap_or(s.tex_budget_level), s.tex_budget_off);
+        s.tex_budget_mode = m.key().to_string();
+        if let texbudget::Mode::Manual(l) = m {
+            s.tex_budget_level = l;
+        }
+        s.tex_budget_off = m == texbudget::Mode::Off;
+    });
     prefs_of(&saved)
+}
+
+/// 0.8.0: «Графика при входе»: "" («Не трогать») | "potato" | "medium" | "good"; used by the next «Играть» (gfx.rs).
+#[tauri::command]
+fn set_gfx_preset(app: AppHandle, preset: String) -> Prefs {
+    let key = gfx::Preset::of_key(&preset).map_or("", |p| p.key());
+    let (saved, _) = update_settings(&app, |s| s.gfx_preset = key.to_string());
+    prefs_of(&saved)
+}
+
+/// 0.8.0: what the «Графика» card shows.
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+struct GfxInfo {
+    prefs: Prefs,
+    /// gta5_settings.xml: there, the player's own values kept, the card the game ran on.
+    state: gfx::State,
+    /// A FiveM process runs: «Вернуть мои настройки» and «Починить текстуры» wait for it to close.
+    running: bool,
+    /// The card «Играть» goes by (pccheck.rs: the game's, else the biggest; "" unknown), its video memory (0: unknown)
+    /// and the highest budget level that fits it.
+    card: String,
+    vram: u64,
+    safe_level: u32,
+    /// `vid_budgetScale` in fivem.cfg now (None: no file or no line).
+    budget_now: Option<u32>,
+}
+
+#[tauri::command]
+async fn gfx_info(app: AppHandle) -> GfxInfo {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default();
+        let cards = pccheck::cards();
+        let (card, vram) = pccheck::main_card(&cards).map_or((String::new(), 0), |a| (a.name.clone(), a.vram));
+        GfxInfo {
+            prefs: prefs_of(&s),
+            state: gfx::settings_path().map(|p| gfx::state(&p)).unwrap_or_default(),
+            running: fivem_running_now(),
+            card,
+            vram,
+            safe_level: texbudget::safe_max(vram),
+            budget_now: texbudget::cfg_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| texbudget::current(&b)),
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct GfxRestored {
+    /// Fields that went back to the player's values.
+    changed: u32,
+    /// «Не трогать» from now on.
+    prefs: Prefs,
+}
+
+/// 0.8.0: «Вернуть мои настройки» (gfx.rs `restore`): the player's own values back, only those fields, and «Не трогать»
+/// from now on. Err: "running" (FiveM is open: nothing written), "no_backup", "no_file", "failed".
+#[tauri::command]
+async fn gfx_restore(app: AppHandle) -> Result<GfxRestored, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if fivem_running_now() {
+            return Err("running".to_string());
+        }
+        let path = gfx::settings_path().ok_or_else(|| "no_file".to_string())?;
+        let r = gfx::restore(&path);
+        if let Some(log) = search_log_path(&app) {
+            let line = match &r {
+                gfx::Restored::Done { changes } => format!("вернули ваши значения: полей {}", changes.len()),
+                gfx::Restored::NoBackup => format!("нечего возвращать: нет {}", gfx::ORIG),
+                gfx::Restored::NoFile => format!("нет {}: ваши значения остаются в {}", gfx::FILE, gfx::ORIG),
+                gfx::Restored::Failed { why } => format!("ошибка: {why}"),
+            };
+            fivem::write_log(&log, "«Вернуть мои настройки» (gta5_settings.xml)", &[format!("файл: {}", path.display()), line]);
+        }
+        match r {
+            gfx::Restored::Done { changes } => {
+                let (saved, _) = update_settings(&app, |s| s.gfx_preset.clear());
+                Ok(GfxRestored { changed: changes.len() as u32, prefs: prefs_of(&saved) })
+            }
+            gfx::Restored::NoBackup => Err("no_backup".into()),
+            gfx::Restored::NoFile => Err("no_file".into()),
+            gfx::Restored::Failed { .. } => Err("failed".into()),
+        }
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
+}
+
+/// 0.8.0: «Проверка компьютера» (pccheck.rs). Only reads.
+#[tauri::command]
+async fn pc_check(app: AppHandle) -> pccheck::Report {
+    tauri::async_runtime::spawn_blocking(move || pccheck::report(fivem_exe_quiet(&app).as_deref())).await.unwrap_or_default()
+}
+
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+struct TexfixScan {
+    found: texfix::Found,
+    running: bool,
+}
+
+/// 0.8.0: «Починить текстуры», step 1: how much is in FiveM's server cache (texfix.rs). Only reads.
+#[tauri::command]
+async fn texfix_scan(app: AppHandle) -> TexfixScan {
+    tauri::async_runtime::spawn_blocking(move || TexfixScan {
+        found: texfix::scan(&texfix::data_dirs(fivem_exe_quiet(&app).as_deref())),
+        running: fivem_running_now(),
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Step 2, after the player saw the size and confirmed: empties it. Err: "running" (FiveM is open: nothing deleted).
+#[tauri::command]
+async fn texfix_clean(app: AppHandle) -> Result<texfix::Cleaned, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if fivem_running_now() {
+            return Err("running".to_string());
+        }
+        let dirs = texfix::data_dirs(fivem_exe_quiet(&app).as_deref());
+        let found = texfix::scan(&dirs);
+        let done = texfix::clean(&dirs);
+        if let Some(log) = search_log_path(&app) {
+            fivem::write_log(&log, "«Починить текстуры»: кэш серверов FiveM", &texfix::log_lines(&found, &done));
+        }
+        Ok(done)
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
 }
 
 /// The tray icon with its menu («Открыть», «Выйти» in the window's language); a left click opens the window.
@@ -2621,7 +2950,13 @@ pub fn run() {
             is_portable,
             get_prefs,
             set_tray,
-            set_tex_budget,
+            set_tex_budget_mode,
+            set_gfx_preset,
+            gfx_info,
+            gfx_restore,
+            pc_check,
+            texfix_scan,
+            texfix_clean,
             minimize_window,
             install_update,
             fivem_state,
@@ -2650,7 +2985,9 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 signin_cleanup(app);
                 // 0.6.0: winws goes with the launcher anyway (the elevated copy watches it); this only makes it at once
-                netfix_stop_now(app, "помощь со связью выключена при выходе");
+                if !sandbox::on() {
+                    netfix_stop_now(app, "помощь со связью выключена при выходе");
+                }
                 // 0.5.0: a downloaded update goes in quietly now (after the hosts block is gone)
                 install_on_exit(app);
             }
@@ -3376,11 +3713,17 @@ mod tests {
         assert_eq!((prefs_of(&s).tray, prefs_of(&s).tex_budget), (false, true));
         let off = nick::Settings { tex_budget_off: true, tray: true, ..Default::default() };
         assert_eq!((prefs_of(&off).tray, prefs_of(&off).tex_budget), (true, false));
-        assert_eq!(serde_json::to_value(prefs_of(&s)).unwrap(), json!({ "tray": false, "texBudget": true }));
+        // 0.8.0: texBudget stays (the 0.7.6 meaning: not «Не трогать»), the mode, the level and the preset ride along
+        assert_eq!(
+            serde_json::to_value(prefs_of(&s)).unwrap(),
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "auto", "texBudgetLevel": 0, "gfxPreset": "" })
+        );
+        assert_eq!(prefs_of(&off).tex_budget_mode, "off");
         // the play answer: no budget key when nothing was raised (older windows read only action and build)
-        let quiet = PlayResult { action: "launched", build: false, budget: None };
+        let quiet = PlayResult { action: "launched", build: false, budget: None, gfx: None };
         assert_eq!(serde_json::to_value(&quiet).unwrap(), json!({ "action": "launched", "build": false }));
-        let raised = PlayResult { action: "launched", build: true, budget: Some(BudgetRaised { percent: 100, vram_gb: 12 }) };
+        let raised =
+            PlayResult { action: "launched", build: true, budget: Some(BudgetRaised { percent: 100, vram_gb: 12 }), gfx: None };
         assert_eq!(serde_json::to_value(&raised).unwrap()["budget"], json!({ "percent": 100, "vramGb": 12 }));
     }
 
@@ -3402,11 +3745,192 @@ mod tests {
                 }
             }
         }
+        // 0.8.0: the switch of «Настройки» became three choices in «Графика»; its title heads them, its hint is the hint of
+        // «Авто»
         let html = include_str!("../../ui/index.html");
-        assert!(html.contains("id=\"pref-texbudget\"") && html.contains("data-i18n=\"pref_texbudget_hint\""));
+        assert!(!html.contains("id=\"pref-texbudget\"") && html.contains("name=\"gfx-budget\"") && html.contains("data-i18n=\"pref_texbudget\""));
         let app = include_str!("../../ui/app.js");
-        assert!(app.contains("invoke(\"set_tex_budget\""));
+        assert!(app.contains("invoke(\"set_tex_budget_mode\"") && !app.contains("invoke(\"set_tex_budget\"") && app.contains("\"pref_texbudget_hint\""));
         assert!(app.contains("res.budget") && app.contains("\"launched_budget\""));
+    }
+
+    // 0.8.0 (gfx.rs): the remote switch for gta5_settings.xml (news.json `gfx.preset`, else launcher.config.json), the
+    // player's choices in «Графика» (settings.json; «Не трогать» unless picked), what «Играть» tells the window
+    #[test]
+    fn gfx_switches() {
+        use serde_json::json;
+        assert!(config().gfx.preset);
+        let cfg: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        assert_eq!(cfg["gfx"], json!({ "preset": true }));
+        assert_eq!(gfx_of_feed(&json!({ "gfx": { "preset": false } })), Some(false));
+        assert_eq!(gfx_of_feed(&json!({ "gfx": { "preset": true } })), Some(true));
+        assert_eq!(gfx_of_feed(&json!({ "texBudget": { "preset": false } })), None);
+        for feed in [json!({}), json!({ "gfx": {} }), json!({ "gfx": null }), json!({ "gfx": { "preset": "no" } }), json!({ "gfx": [] })] {
+            assert_eq!(gfx_of_feed(&feed), None, "{feed}");
+            assert!(preset_on(gfx_of_feed(&feed), &config().gfx));
+        }
+        // the preset: only the three names, anything else is «Не трогать»
+        assert_eq!(prefs_of(&nick::Settings::default()).gfx_preset, "");
+        for (saved, shown) in [("potato", "potato"), ("medium", "medium"), ("good", "good"), ("ultra", ""), ("Potato", ""), (" good", "")] {
+            let st = nick::Settings { gfx_preset: saved.into(), ..Default::default() };
+            assert_eq!(prefs_of(&st).gfx_preset, shown, "{saved}");
+        }
+        // the texture budget: «Вручную» keeps its level (20 at most); the 0.7.6 switch alone means «Не трогать»
+        let manual = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "good".into(), ..Default::default() };
+        assert_eq!(
+            serde_json::to_value(prefs_of(&manual)).unwrap(),
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "manual", "texBudgetLevel": 14, "gfxPreset": "good" })
+        );
+        let high = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 99, ..Default::default() };
+        assert_eq!(prefs_of(&high).tex_budget_level, texbudget::MAX);
+        let old_off = nick::Settings { tex_budget_off: true, ..Default::default() };
+        assert_eq!((prefs_of(&old_off).tex_budget_mode, prefs_of(&old_off).tex_budget), ("off", false));
+        let off = nick::Settings { tex_budget_mode: "off".into(), tex_budget_off: true, ..Default::default() };
+        assert_eq!((prefs_of(&off).tex_budget_mode, prefs_of(&off).tex_budget), ("off", false));
+        // the play answer: the preset written just now, its own key (older windows ignore it)
+        let r = PlayResult { action: "launched", build: false, budget: None, gfx: Some(GfxApplied { preset: "potato", changed: 15 }) };
+        assert_eq!(
+            serde_json::to_value(&r).unwrap(),
+            json!({ "action": "launched", "build": false, "gfx": { "preset": "potato", "changed": 15 } })
+        );
+        // what the cards read: the keys app.js uses exist (camelCase of the Rust fields)
+        let info = serde_json::to_value(GfxInfo::default()).unwrap();
+        for key in ["prefs", "state", "running", "card", "vram", "safeLevel", "budgetNow"] {
+            assert!(info.get(key).is_some(), "gfx_info: {key}");
+        }
+        for key in ["file", "orig", "card"] {
+            assert!(info["state"].get(key).is_some(), "gfx_info.state: {key}");
+        }
+        let restored = serde_json::to_value(GfxRestored { changed: 8, prefs: Prefs::default() }).unwrap();
+        assert!(restored.get("changed").is_some() && restored.get("prefs").is_some());
+        let pc = serde_json::to_value(pccheck::Report {
+            adapters: vec![pccheck::Adapter { name: "X".into(), vram: 1, game: true }],
+            disk: Some(support::Drive { root: "C:\\".into(), free: 1, total: 2, kind: "ssd" }),
+            ..Default::default()
+        })
+        .unwrap();
+        for key in ["adapters", "vram", "safeLevel", "ram", "cpu", "threads", "disk", "diskLow", "recommend", "weakerCard"] {
+            assert!(pc.get(key).is_some(), "pc_check: {key}");
+        }
+        for key in ["name", "vram", "game"] {
+            assert!(pc["adapters"][0].get(key).is_some(), "pc_check.adapters: {key}");
+        }
+        assert!(pc["disk"].get("root").is_some() && pc["disk"].get("free").is_some());
+        let scan = serde_json::to_value(TexfixScan::default()).unwrap();
+        for key in ["dirs", "bytes", "files", "links"] {
+            assert!(scan["found"].get(key).is_some(), "texfix_scan.found: {key}");
+        }
+        assert!(scan.get("running").is_some());
+        let done = serde_json::to_value(texfix::Cleaned::default()).unwrap();
+        for key in ["bytes", "files", "failed"] {
+            assert!(done.get(key).is_some(), "texfix_clean: {key}");
+        }
+    }
+
+    // 0.8.0: «Графика и FPS» in the window. Every new text on 4 languages, short and plain (docs/ПРАВИЛА.md: no long or
+    // middle dashes, no names of other games, no links), the same placeholders in every language, and used by the page;
+    // every element the script looks up exists; the three cards are closed until opened
+    #[test]
+    fn gfx_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js");
+        let html = include_str!("../../ui/index.html");
+        let keys = [
+            "gfx_title", "gfx_open", "gfx_summary", "gfx_preset_title", "gfx_keep", "gfx_potato", "gfx_medium", "gfx_good",
+            "gfx_keep_hint", "gfx_potato_hint", "gfx_medium_hint", "gfx_good_hint", "gfx_applies", "gfx_restore", "gfx_restored",
+            "gfx_running", "gfx_restore_running", "gfx_restore_failed", "gfx_no_file", "launched_gfx", "budget_auto",
+            "budget_manual", "budget_off", "budget_manual_hint", "budget_manual_high", "budget_off_hint", "gfx_vram",
+            "gfx_vram_unknown", "budget_now", "pc_open", "pc_title", "pc_loading", "pc_card", "pc_game", "pc_ram", "pc_cpu",
+            "pc_threads", "pc_disk", "pc_disk_low", "pc_rec", "pc_use", "pc_rule", "pc_weaker", "pc_unknown", "pc_chosen",
+            "texfix_open", "texfix_title", "texfix_text", "texfix_size", "texfix_empty", "texfix_counting", "texfix_do",
+            "texfix_do_plain", "texfix_busy", "texfix_done", "texfix_partly", "texfix_running", "texfix_none", "unit_gb",
+        ];
+        let holes = |t: &str| {
+            let mut v: Vec<String> = t.match_indices('{').filter_map(|(i, _)| t[i..].find('}').map(|j| t[i..=i + j].to_string())).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let used = |key: &str| {
+            let q = format!("\"{key}\"");
+            // the preset hints are built from the preset's key: t(key + "_hint")
+            app.contains(&q) || html.contains(&q) || (key.ends_with("_hint") && app.contains(&format!("\"{}\"", &key[..key.len() - 5])))
+        };
+        for key in keys {
+            let texts: Vec<&str> = i18n.lines().filter_map(|l| l.strip_prefix(&format!("    {key}: \""))).collect();
+            assert_eq!(texts.len(), 4, "{key}: ru, en, es, pt-BR");
+            for t in &texts {
+                assert!(t.chars().count() <= 260, "{key}: too long: {t}");
+                let low = t.to_lowercase();
+                for bad in ["—", "–", "gta", "grand theft", "rockstar", "dayz", "tarkov", "pubg", "http", "<", "vpn"] {
+                    assert!(!low.contains(bad), "{bad} in {key}: {t}");
+                }
+            }
+            for t in &texts[1..] {
+                assert_eq!(holes(*t), holes(texts[0]), "{key}: {t}");
+            }
+            assert!(used(key), "{key} is not used by the page");
+        }
+        // the choices are buttons in one row: short in every language
+        for key in ["gfx_keep", "gfx_potato", "gfx_medium", "gfx_good", "budget_auto", "budget_manual", "budget_off"] {
+            for l in i18n.lines().filter_map(|l| l.strip_prefix(&format!("    {key}: \""))) {
+                assert!(l.trim_end_matches(&['"', ','][..]).chars().count() <= 26, "{key}: {l}");
+            }
+        }
+        // the elements the new code looks up
+        let mut ids: Vec<&str> = app
+            .split("$(\"")
+            .skip(1)
+            .map(|p| &p[..p.find('"').unwrap()])
+            .filter(|id| ["gfx", "pc", "texfix", "btn-gfx", "btn-pc", "btn-texfix", "settings-gfx"].iter().any(|x| id == x || id.starts_with(&format!("{x}-"))))
+            .collect();
+        ids.sort();
+        ids.dedup();
+        assert!(ids.len() >= 25, "{ids:?}");
+        for id in &ids {
+            assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "#{id} in index.html");
+        }
+        for card in ["gfx", "pc", "texfix"] {
+            assert!(html.contains(&format!("<div class=\"dialog\" id=\"{card}\" hidden>")), "{card}");
+        }
+        // «Не трогать» is a choice of its own (the default), and so is «Не трогать» of the budget
+        assert!(html.contains("name=\"gfx-preset\" value=\"\""));
+        for v in ["potato", "medium", "good"] {
+            assert!(html.contains(&format!("name=\"gfx-preset\" value=\"{v}\"")) && app.contains(&format!("{v}: \"gfx_{v}\"")), "{v}");
+        }
+        for v in ["auto", "manual", "off"] {
+            assert!(html.contains(&format!("name=\"gfx-budget\" value=\"{v}\"")), "{v}");
+        }
+        // after «Играть»: the line with the preset, next to the budget's one
+        assert!(app.contains("res.gfx") && app.contains("\"launched_gfx\""));
+        // the cleaning needs the size first: the button is off until the scan found files
+        assert!(html.contains("id=\"btn-texfix-do\" disabled"));
+    }
+
+    /// 0.8.0: every command the window calls is registered (a missing one fails only when clicked), and the new ones get
+    /// their arguments under the names of the Rust parameters (Tauri: camelCase of them)
+    #[test]
+    fn every_invoke_is_registered() {
+        let app = include_str!("../../ui/app.js");
+        let me = include_str!("lib.rs");
+        let from = me.find("generate_handler![").expect("generate_handler") + "generate_handler![".len();
+        let list: Vec<&str> = me[from..from + me[from..].find(']').unwrap()].split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        assert!(list.len() > 40, "{list:?}");
+        let mut asked: Vec<&str> = app.split("invoke(\"").skip(1).map(|p| &p[..p.find('"').unwrap()]).collect();
+        asked.sort();
+        asked.dedup();
+        assert!(asked.len() > 40, "{asked:?}");
+        for name in &asked {
+            assert!(list.contains(name), "invoke(\"{name}\") is not registered");
+        }
+        for name in ["set_tex_budget_mode", "set_gfx_preset", "gfx_info", "gfx_restore", "pc_check", "texfix_scan", "texfix_clean"] {
+            assert!(list.contains(&name) && asked.contains(&name), "{name}");
+        }
+        assert!(!list.contains(&"set_tex_budget"));
+        assert!(app.contains("invoke(\"set_gfx_preset\", { preset })"));
+        assert!(app.contains("invoke(\"set_tex_budget_mode\", { mode, level })"));
+        assert!(me.contains("fn set_gfx_preset(app: AppHandle, preset: String)"));
+        assert!(me.contains("fn set_tex_budget_mode(app: AppHandle, mode: String, level: Option<u32>)"));
     }
 
     #[test]

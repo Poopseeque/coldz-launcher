@@ -73,6 +73,9 @@
     renderNet();
     renderReport();
     renderSettings();
+    renderGfx();
+    renderPc();
+    renderTexfix();
     renderRestart();
     renderUpdate();
     if (cfg) renderLinks();   // 20.11: Instagram button follows the window language
@@ -334,9 +337,15 @@
   }
 
   function formatSize(n) {
+    if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(1) + " " + t("unit_gb");
     if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " " + t("unit_mb");
     if (n >= 1024) return Math.round(n / 1024) + " " + t("unit_kb");
     return n + " " + t("unit_b");
+  }
+  // 0.8.0: video memory as players know it, the size on the box (src-tauri/src/texbudget.rs `gigabytes`): Windows
+  // reports a little less, 31.4 GiB for a 32 GB card
+  function boxGb(n) {
+    return Math.floor((n + 717 * 1024 * 1024) / (1024 * 1024 * 1024));
   }
 
   // ------------------------------------------------------------ restart notice (0.5.0; online graph removed in 0.5.3)
@@ -442,7 +451,8 @@
   function renderSettings() {
     if ($("settings").hidden) return;
     $("pref-tray").checked = !!prefs.tray;
-    $("pref-texbudget").checked = prefs.texBudget !== false;
+    // 0.8.0: «Графика и FPS» in one line: the preset and the budget mode (the card itself: openGfx)
+    $("gfx-summary").textContent = t("gfx_summary", { p: presetName(prefs.gfxPreset), b: t(BUDGET_KEY[budgetMode()]) });
     $("pref-netfix").checked = !!netfix.enabled;
     const state = netfix.external ? "netfix_external" : netfix.active ? "netfix_on" : netfix.enabled ? "netfix_waits" : null;
     $("netfix-state").hidden = !state;
@@ -562,15 +572,220 @@
     refreshFivem();
   }
   // 0.5.0: «Сворачивать в трей»; the tray menu speaks the window's language
-  let prefs = { tray: false, texBudget: true };
+  let prefs = { tray: false, texBudget: true, texBudgetMode: "auto", texBudgetLevel: 0, gfxPreset: "" };
   async function setTray(on) {
     try { prefs = (await invoke("set_tray", { on, open: t("tray_open"), quit: t("tray_quit") })) || prefs; } catch (e) { console.warn("tray:", e); }
     renderSettings();
   }
-  // 0.7.6: «Бюджет текстур FiveM под видеокарту» (src-tauri/src/texbudget.rs): the next «Играть» raises it or not
-  async function setTexBudget(on) {
-    try { prefs = (await invoke("set_tex_budget", { on })) || prefs; } catch (e) { console.warn("texture budget:", e); }
+
+  // ------------------------------------------------------------ 0.8.0: «Графика и FPS» (README 7р)
+  // The preset and the budget mode are saved at once (settings.json) and used by the next «Играть»: the launcher writes
+  // the game's gta5_settings.xml and FiveM's fivem.cfg right before FiveM starts, never while FiveM runs
+  // (src-tauri/src/gfx.rs, texbudget.rs). From here only «Вернуть мои настройки» writes (FiveM closed).
+  // The look is plain on purpose: the design of the launcher is being redrawn, the blocks (.gfx) are easy to restyle.
+  const PRESET_KEY = { "": "gfx_keep", potato: "gfx_potato", medium: "gfx_medium", good: "gfx_good" };
+  const BUDGET_KEY = { auto: "budget_auto", manual: "budget_manual", off: "budget_off" };
+  let gfxInfo = null;     // gfx_info: { prefs, state: { file, orig, card }, running, vram, card, safeLevel, budgetNow }
+  let gfxStatus = null;   // the last answer of «Вернуть»: { key, state }
+  let gfxBusy = false;
+  function presetName(p) { return t(PRESET_KEY[p || ""] || "gfx_keep"); }
+  function budgetMode() { return BUDGET_KEY[prefs.texBudgetMode] ? prefs.texBudgetMode : prefs.texBudget === false ? "off" : "auto"; }
+  function openGfx() {
+    $("settings").hidden = true;
+    $("gfx").hidden = false;
+    gfxStatus = null;
+    renderGfx();
+    $("btn-gfx-close").focus();
+    refreshGfx();
+  }
+  function backToGfx(id) {
+    $(id).hidden = true;
+    $("gfx").hidden = false;
+    refreshGfx();
+  }
+  async function refreshGfx() {
+    try {
+      gfxInfo = (await invoke("gfx_info")) || gfxInfo;
+      if (gfxInfo && gfxInfo.prefs) prefs = gfxInfo.prefs;
+    } catch (e) { console.warn("gfx:", e); }
+    renderGfx();
     renderSettings();
+  }
+  function renderGfx() {
+    if ($("gfx").hidden) return;
+    const info = gfxInfo;
+    const preset = prefs.gfxPreset || "";
+    document.querySelectorAll('input[name="gfx-preset"]').forEach((r) => { r.checked = r.value === preset; });
+    $("gfx-preset-hint").textContent = t((PRESET_KEY[preset] || "gfx_keep") + "_hint");
+    $("gfx-restore-row").hidden = !(info && info.state && info.state.orig);
+    $("btn-gfx-restore").disabled = gfxBusy;
+    // the texture budget: «Авто», «Вручную» with the level (5 % a step, as FiveM's slider), «Не трогать»
+    const mode = budgetMode();
+    document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.checked = r.value === mode; });
+    const sel = $("gfx-budget-level");
+    if (sel.options.length !== 21) {
+      sel.replaceChildren();
+      for (let l = 0; l <= 20; l++) {
+        const o = document.createElement("option");
+        o.value = String(l);
+        o.textContent = l * 5 + " %";
+        sel.append(o);
+      }
+    }
+    sel.value = String(Math.min(20, prefs.texBudgetLevel || 0));
+    sel.disabled = mode !== "manual";
+    sel.setAttribute("aria-label", t("budget_manual"));
+    const vram = info && info.vram > 0 ? info.vram : 0;
+    const safe = info && vram ? info.safeLevel : 20;
+    let hint = t("pref_texbudget_hint");
+    if (mode === "off") hint = t("budget_off_hint");
+    else if (mode === "manual") hint = t(prefs.texBudgetLevel > safe ? "budget_manual_high" : "budget_manual_hint", { s: safe * 5 });
+    $("gfx-budget-hint").textContent = hint;
+    $("gfx-budget-hint").dataset.state = mode === "manual" && prefs.texBudgetLevel > safe ? "bad" : "";
+    let mem = vram ? t("gfx_vram", { g: boxGb(vram), c: info.card || "?" }) : t("gfx_vram_unknown");
+    if (info && info.budgetNow != null) mem += " " + t("budget_now", { p: Math.min(20, info.budgetNow) * 5 });
+    $("gfx-vram").textContent = mem;
+    // one line: what «Вернуть» answered; else FiveM is open, or the game has no settings file yet
+    let st = gfxStatus;
+    if (!st && info && info.running && preset) st = { key: "gfx_running" };
+    if (!st && info && info.state && !info.state.file && preset) st = { key: "gfx_no_file" };
+    $("gfx-status").hidden = !st;
+    if (st) {
+      $("gfx-status").textContent = t(st.key);
+      $("gfx-status").dataset.state = st.state || "";
+    }
+  }
+  async function setGfxPreset(preset) {
+    try { prefs = (await invoke("set_gfx_preset", { preset })) || prefs; } catch (e) { console.warn("gfx preset:", e); }
+    gfxStatus = null;
+    renderGfx();
+    renderPc();
+    renderSettings();
+  }
+  async function setBudgetMode(mode, level) {
+    // «Вручную» for the first time: from where FiveM's slider is now (else the safe level for the card)
+    if (mode === "manual" && level == null && prefs.texBudgetMode !== "manual" && gfxInfo) {
+      level = gfxInfo.budgetNow != null ? Math.min(20, gfxInfo.budgetNow) : gfxInfo.vram > 0 ? gfxInfo.safeLevel : undefined;
+    }
+    try { prefs = (await invoke("set_tex_budget_mode", { mode, level })) || prefs; } catch (e) { console.warn("texture budget:", e); }
+    renderGfx();
+    renderSettings();
+  }
+  async function restoreGfx() {
+    if (gfxBusy) return;
+    gfxBusy = true;
+    renderGfx();
+    try {
+      const r = await invoke("gfx_restore");
+      if (r && r.prefs) prefs = r.prefs;
+      gfxStatus = { key: "gfx_restored", state: "ok" };
+    } catch (e) {
+      gfxStatus = e === "no_backup" ? null : { key: e === "running" ? "gfx_restore_running" : "gfx_restore_failed", state: "bad" };
+    }
+    gfxBusy = false;
+    await refreshGfx();
+  }
+
+  // «Проверка компьютера» (src-tauri/src/pccheck.rs): only reads; «Выбрать …» sets the recommended preset
+  let pcReport = null;
+  let pcChosen = false;
+  async function openPc() {
+    $("gfx").hidden = true;
+    $("pc").hidden = false;
+    pcReport = null;
+    pcChosen = false;
+    renderPc();
+    $("btn-pc-close").focus();
+    try { pcReport = await invoke("pc_check"); } catch (e) { console.warn("pc check:", e); }
+    if (!pcReport) pcReport = { adapters: [], vram: 0, ram: 0, cpu: "", threads: 0, disk: null, diskLow: false, recommend: "medium", weakerCard: false };
+    renderPc();
+  }
+  function renderPc() {
+    if ($("pc").hidden) return;
+    const list = $("pc-list");
+    list.replaceChildren();
+    const r = pcReport;
+    const row = (text, note, state) => {
+      const li = el("li");
+      li.dataset.state = state || "ok";
+      li.append(el("span", null, text), el("span", "netlist__state", note || ""));
+      list.append(li);
+    };
+    if (!r) {
+      row(t("pc_loading"), "", "wait");
+    } else {
+      for (const a of r.adapters || []) row(t("pc_card") + ": " + a.name + (a.vram > 0 ? ", " + boxGb(a.vram) + " " + t("unit_gb") : ""), a.game ? t("pc_game") : "", a.vram > 0 ? "ok" : "none");
+      if (!(r.adapters || []).length) row(t("pc_card") + ": " + t("pc_unknown"), "", "none");
+      row(t("pc_ram") + ": " + (r.ram > 0 ? Math.round(r.ram / 1073741824) + " " + t("unit_gb") : t("pc_unknown")), "", r.ram > 0 ? "ok" : "none");
+      row(t("pc_cpu") + ": " + (r.cpu || t("pc_unknown")), r.threads > 0 ? t("pc_threads", { n: r.threads }) : "", r.cpu ? "ok" : "none");
+      if (r.disk) row(t("pc_disk") + " (" + r.disk.root.replace(/\\$/, "") + "): " + formatSize(r.disk.free), r.diskLow ? t("pc_disk_low") : "", r.diskLow ? "fail" : "ok");
+    }
+    const rec = r ? r.recommend : null;
+    $("pc-rec").textContent = rec ? t("pc_rec", { p: presetName(rec) }) : "";
+    $("pc-weaker").hidden = !(r && r.weakerCard);
+    const use = $("btn-pc-use");
+    use.textContent = t("pc_use", { p: presetName(rec || "medium") });
+    use.disabled = !rec || prefs.gfxPreset === rec;
+    $("pc-result").hidden = !(pcChosen && rec);
+    if (pcChosen && rec) $("pc-result").textContent = t("pc_chosen", { p: presetName(rec) });
+  }
+  async function usePcPreset() {
+    if (!pcReport) return;
+    pcChosen = true;
+    await setGfxPreset(pcReport.recommend);
+  }
+
+  // «Починить текстуры» (src-tauri/src/texfix.rs): the size first, the button with it is the confirmation; FiveM closed
+  let texfixState = { scan: null, busy: false, result: null };
+  async function openTexfix() {
+    $("gfx").hidden = true;
+    $("texfix").hidden = false;
+    texfixState = { scan: null, busy: false, result: null };
+    renderTexfix();
+    $("btn-texfix-close").focus();
+    await scanTexfix();
+  }
+  async function scanTexfix() {
+    try { texfixState.scan = await invoke("texfix_scan"); } catch (e) { console.warn("texfix:", e); }
+    if (!texfixState.scan) texfixState.scan = { found: { dirs: [], bytes: 0, files: 0, links: [] }, running: false };
+    renderTexfix();
+  }
+  function renderTexfix() {
+    if ($("texfix").hidden) return;
+    const s = texfixState.scan;
+    const f = s && s.found;
+    let line = t("texfix_counting");
+    if (s && s.running) line = t("texfix_running");
+    else if (f && !f.dirs.length) line = t("texfix_none");
+    else if (f && !f.files) line = t("texfix_empty");
+    else if (f) line = t("texfix_size", { s: formatSize(f.bytes) });
+    $("texfix-size").textContent = line;
+    const btn = $("btn-texfix-do");
+    const some = !!(f && f.files > 0);
+    btn.disabled = !some || !!(s && s.running) || texfixState.busy;
+    btn.textContent = texfixState.busy ? t("texfix_busy") : some ? t("texfix_do", { s: formatSize(f.bytes) }) : t("texfix_do_plain");
+    const r = texfixState.result;
+    $("texfix-result").hidden = !r;
+    if (r) {
+      $("texfix-result").textContent = t(r.key, { s: formatSize(r.bytes || 0) });
+      $("texfix-result").dataset.state = r.ok ? "ok" : "bad";
+    }
+  }
+  async function doTexfix() {
+    const f = texfixState.scan && texfixState.scan.found;
+    if (texfixState.busy || !f || !f.files) return;
+    texfixState.busy = true;
+    renderTexfix();
+    try {
+      const done = await invoke("texfix_clean");
+      texfixState.result = done && !done.failed ? { ok: true, key: "texfix_done", bytes: done.bytes } : { ok: false, key: "texfix_partly" };
+    } catch (e) {
+      texfixState.result = { ok: false, key: e === "running" ? "texfix_running" : "texfix_partly" };
+    }
+    texfixState.busy = false;
+    texfixState.scan = null;
+    renderTexfix();
+    await scanTexfix();
   }
   function minimizeWindow() {
     invoke("minimize_window").catch(() => appWindow.minimize().catch(() => {}));
@@ -964,20 +1179,23 @@
       const action = (res && res.action) || "launched";
       // 0.7.6: the launcher has just raised FiveM's texture budget for the graphics card: one more sentence, a little longer
       const budget = res && res.budget ? t("launched_budget", { p: res.budget.percent, g: res.budget.vramGb }) : null;
+      // 0.8.0: the graphics preset the player picked was written just now (src-tauri/src/gfx.rs)
+      const gfxLine = res && res.gfx ? t("launched_gfx", { p: presetName(res.gfx.preset) }) : null;
+      const extra = [budget, gfxLine].filter(Boolean).join(" ") || null;
       if (action === "starting") {
         holdMs = 1500;
         showFivemMessage("fivem_starting", 15000);
       } else if (action === "launched" && res && res.build) {
         // 0.5.4: the game build was just set: FiveM may download the game data first («Continue»). A little longer
         // before the window goes away, so the line can be read.
-        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError, budget);
-        setTimeout(minimizeWindow, via || helped || budget ? 10000 : 8000);
+        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError, extra);
+        setTimeout(minimizeWindow, via || helped || extra ? 10000 : 8000);
       } else {
         // 0.5.7: through the COLDZ server the launcher has to stay open while FiveM runs
         // 0.6.0: the help with the connection too (it stops with the launcher)
         const key = action === "passed" ? "launched_passed" : via ? "launched_via" : helped ? "launched_netfix" : "launched";
-        showFivemMessage(key, via || helped || netfixError || budget ? 60000 : 10000, false, netfixError, budget);
-        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError || budget ? 9000 : 2500);
+        showFivemMessage(key, via || helped || netfixError || extra ? 60000 : 10000, false, netfixError, extra);
+        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError || extra ? 9000 : 2500);
       }
     } catch (err) {
       if (err === "fivem_missing") {
@@ -1204,7 +1422,19 @@
     $("lang").onchange = (e) => { lang = e.target.value; storageSet("lang", lang); applyLang(); if (prefs.tray) setTray(true); };
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
-    $("pref-texbudget").onchange = (e) => setTexBudget(e.target.checked);
+    // 0.8.0: «Графика и FPS» and its two cards
+    $("btn-gfx-open").onclick = openGfx;
+    $("btn-gfx-close").onclick = () => { $("gfx").hidden = true; };
+    document.querySelectorAll('input[name="gfx-preset"]').forEach((r) => { r.onchange = () => { if (r.checked) setGfxPreset(r.value); }; });
+    document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.onchange = () => { if (r.checked) setBudgetMode(r.value); }; });
+    $("gfx-budget-level").onchange = (e) => setBudgetMode("manual", Number(e.target.value));
+    $("btn-gfx-restore").onclick = restoreGfx;
+    $("btn-pc-open").onclick = openPc;
+    $("btn-pc-use").onclick = usePcPreset;
+    $("btn-pc-close").onclick = () => backToGfx("pc");
+    $("btn-texfix-open").onclick = openTexfix;
+    $("btn-texfix-do").onclick = doTexfix;
+    $("btn-texfix-close").onclick = () => { if (!texfixState.busy) backToGfx("texfix"); };
     $("pref-netfix").onchange = (e) => setNetfix(e.target.checked);
     $("btn-reset-open").onclick = openReset;
     $("btn-reset-do").onclick = doReset;
@@ -1243,6 +1473,9 @@
       if (!$("restart").hidden) $("restart").hidden = true;
       else if (!$("reset").hidden) { if (!resetBusy) $("reset").hidden = true; }
       else if (!$("conflicts").hidden) $("btn-conflicts-later").click();
+      else if (!$("pc").hidden) backToGfx("pc");
+      else if (!$("texfix").hidden) { if (!texfixState.busy) backToGfx("texfix"); }
+      else if (!$("gfx").hidden) $("gfx").hidden = true;
       else if (!$("report").hidden) $("report").hidden = true;
       else if (!$("settings").hidden) $("settings").hidden = true;
       else if (!$("net").hidden) closeNet();
@@ -1332,6 +1565,26 @@
       setTimeout(() => document.getElementById(card === "report" ? "btn-report-open" : "btn-settings").click(), 1500);
     }
     if (card === "reset") setTimeout(() => document.getElementById("btn-reset-open").click(), 2000);
+    // 0.8.0: &card=gfx | pc | texfix — «Графика и FPS» and its cards. ?preset=potato|medium|good, &budget=manual&level=20
+    // (above the safe 50 % of the 8 GB card: the warning), &budget=off; &orig=1 — «Вернуть мои настройки» is there;
+    // &fivem=open — FiveM is running; &nofile=1 — the game has no settings file yet; &vram=8 — the game on the 8 GB
+    // card (the weaker one: the hint); &cache=0 — the server cache is empty; &restore=fail; &disk=low — little free space
+    if (["gfx", "pc", "texfix"].includes(card)) {
+      setTimeout(() => document.getElementById("btn-settings").click(), 1500);
+      setTimeout(() => document.getElementById("btn-gfx-open").click(), 1800);
+      if (card !== "gfx") setTimeout(() => document.getElementById(card === "pc" ? "btn-pc-open" : "btn-texfix-open").click(), 2300);
+    }
+    const gfxRunning = q.get("fivem") === "open";
+    const gfxOn8 = q.get("vram") === "8";
+    let gfxOrig = q.get("orig") === "1";
+    let gfxPrefs = {
+      tray: q.get("tray") === "1",
+      texBudget: q.get("budget") !== "off" && q.get("texbudget") !== "0",
+      texBudgetMode: q.get("budget") === "manual" ? "manual" : q.get("budget") === "off" || q.get("texbudget") === "0" ? "off" : "auto",
+      texBudgetLevel: Number(q.get("level") || 0),
+      gfxPreset: ["potato", "medium", "good"].includes(q.get("preset")) ? q.get("preset") : ""
+    };
+    let cacheBytes = q.get("cache") === "0" ? 0 : 46176812441;
     // 0.6.0: ?netfix=on (включена в настройках) | run (уже работает) | external | cancel | driver | network; &hold=download|prompt
     // ?reset=ok|partly|running|nothing — ответ «Удалить FiveM начисто»
     let netfixOn = ["on", "cancel", "driver", "network"].includes(q.get("netfix")) || q.get("netfix") === "run";
@@ -1359,7 +1612,7 @@
       detect_fivem: { installed: q.get("fivem") !== "0" },
       // 0.5.0: &portable=1 — the portable zip (with ?update=1: «download the new version»)
       is_portable: q.get("portable") === "1",
-      get_prefs: { tray: q.get("tray") === "1", texBudget: q.get("texbudget") !== "0" },
+      get_prefs: gfxPrefs,
       server_status: q.get("address") === "0"
         ? { online: false, players: 0, maxPlayers: 48, pingMs: null, address: "" }
         : { online: true, players: 12, maxPlayers: 48, pingMs: 34, address: "203.0.113.10:30120", route: null },
@@ -1399,7 +1652,9 @@
         // 0.7.6: &budget=max|mid — the launcher has just raised FiveM's texture budget (12 GB card: 100 %, 8 GB: 50 %)
         const b = action === "launched" ? q.get("budget") : null;
         const budget = b === "max" ? { percent: 100, vramGb: 12 } : b === "mid" ? { percent: 50, vramGb: 8 } : undefined;
-        return { action, build: action === "launched" && q.get("build") === "1", budget };
+        // 0.8.0: ?preset=potato|medium|good — the preset was just written (one more sentence)
+        const gfx = action === "launched" && gfxPrefs.gfxPreset ? { preset: gfxPrefs.gfxPreset, changed: 15 } : undefined;
+        return { action, build: action === "launched" && q.get("build") === "1", budget, gfx };
       }
       // 0.5.4: ?storage=1 — a game file to download first (progress, «Отменить»); ?storage=fail — the download breaks;
       // ?storage=space — not enough space
@@ -1507,8 +1762,58 @@
       // 0.5.0: ?hint=fixup|low_disk|two_gta|onedrive|slow_disk|crash — the line after a FiveM crash; &card=report —
       // the support report card, &card=settings — the settings card
       // 0.5.0: ?restart=<minutes> — a restart announced (1 = the card on «Играть»)
-      if (cmd === "set_tray") return { tray: !!(args && args.on), texBudget: data.get_prefs.texBudget };
-      if (cmd === "set_tex_budget") { data.get_prefs.texBudget = !!(args && args.on); return { tray: data.get_prefs.tray, texBudget: data.get_prefs.texBudget }; }
+      if (cmd === "set_tray") { gfxPrefs = { ...gfxPrefs, tray: !!(args && args.on) }; return gfxPrefs; }
+      // 0.8.0: «Графика и FPS» (src-tauri/src/lib.rs gfx_info, set_gfx_preset, set_tex_budget_mode, gfx_restore, pc_check,
+      // texfix_scan, texfix_clean)
+      if (cmd === "set_gfx_preset") { gfxPrefs = { ...gfxPrefs, gfxPreset: (args && args.preset) || "" }; return gfxPrefs; }
+      if (cmd === "set_tex_budget_mode") {
+        const mode = ["auto", "manual", "off"].includes(args && args.mode) ? args.mode : "auto";
+        const level = args && args.level != null ? Math.max(0, Math.min(20, args.level)) : gfxPrefs.texBudgetLevel;
+        gfxPrefs = { ...gfxPrefs, texBudgetMode: mode, texBudget: mode !== "off", texBudgetLevel: mode === "manual" ? level : gfxPrefs.texBudgetLevel };
+        return gfxPrefs;
+      }
+      if (cmd === "gfx_info") {
+        await new Promise((r) => setTimeout(r, 200));
+        const card = gfxOn8 ? "NVIDIA GeForce RTX 2080" : "NVIDIA GeForce RTX 5090";
+        return {
+          prefs: gfxPrefs, running: gfxRunning, vram: (gfxOn8 ? 7982 : 32186) * 1048576, card, safeLevel: gfxOn8 ? 10 : 20, budgetNow: 20,
+          state: { file: q.get("nofile") !== "1", orig: gfxOrig, card }
+        };
+      }
+      if (cmd === "gfx_restore") {
+        await new Promise((r) => setTimeout(r, 400));
+        if (gfxRunning) throw "running";
+        if (q.get("restore") === "fail") throw "failed";
+        if (!gfxOrig) throw "no_backup";
+        gfxOrig = false;
+        gfxPrefs = { ...gfxPrefs, gfxPreset: "" };
+        return { changed: 16, prefs: gfxPrefs };
+      }
+      if (cmd === "pc_check") {
+        await new Promise((r) => setTimeout(r, 500));
+        return {
+          adapters: [
+            { name: "NVIDIA GeForce RTX 5090", vram: 32186 * 1048576, game: !gfxOn8 },
+            { name: "NVIDIA GeForce RTX 2080", vram: 7982 * 1048576, game: gfxOn8 }
+          ],
+          vram: (gfxOn8 ? 7982 : 32186) * 1048576, safeLevel: gfxOn8 ? 10 : 20, ram: 68719476736,
+          cpu: "AMD Ryzen 9 7950X3D 16-Core Processor", threads: 32,
+          disk: { root: "C:\\", free: 513793060864, total: 999253078016, kind: "ssd" }, diskLow: q.get("disk") === "low",
+          recommend: gfxOn8 ? "medium" : "good", weakerCard: gfxOn8
+        };
+      }
+      if (cmd === "texfix_scan") {
+        await new Promise((r) => setTimeout(r, 600));
+        const dirs = ["C:\\Users\\x\\AppData\\Local\\FiveM\\FiveM.app\\data\\server-cache", "C:\\Users\\x\\AppData\\Local\\FiveM\\FiveM.app\\data\\server-cache-priv"];
+        return { found: { dirs, bytes: cacheBytes, files: cacheBytes ? 77833 : 0, links: [] }, running: gfxRunning };
+      }
+      if (cmd === "texfix_clean") {
+        await new Promise((r) => setTimeout(r, 1200));
+        if (gfxRunning) throw "running";
+        const freed = cacheBytes;
+        cacheBytes = 0;
+        return { bytes: freed, files: 77833, failed: 0 };
+      }
       if (cmd === "netfix_status") return { enabled: netfixOn, active: netfixActive, external: q.get("netfix") === "external", ready: false };
       if (cmd === "netfix_set") { netfixOn = !!(args && args.on); if (!netfixOn) netfixActive = false; return { enabled: netfixOn, active: netfixActive, external: false, ready: false }; }
       if (cmd === "netfix_stop") { netfixActive = false; return { enabled: netfixOn, active: false, external: false, ready: true }; }

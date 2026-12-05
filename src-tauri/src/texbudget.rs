@@ -18,11 +18,13 @@
 //!     FiveM developers warn: a budget above the card's real memory gives stutters instead of missing textures.
 //!     Hence the steps below.
 //!   * «Texture quality» itself is the game's setting (`%APPDATA%\CitizenFX\gta5_settings.xml`, `<TextureQuality
-//!     value="0|1|2" />`: normal, high, very high). Not touched (Alexander 5.12: only the budget).
+//!     value="0|1|2" />`: normal, high, very high). Not touched here (Alexander 5.12: only the budget); 0.8.0: only a
+//!     preset of «Графика при входе» the player picked sets it (gfx.rs).
 //!
 //! What the launcher does (lib.rs `play`, only when FiveM is NOT running: a running FiveM writes the file itself; and
 //! only while «Настройки» → the switch is on (default) and `texBudget.preset` is not false):
-//!   1. the video memory: the biggest hardware adapter by DXGI (`DedicatedVideoMemory`; software adapters skipped);
+//!   1. the video memory: the biggest hardware adapter by DXGI (`DedicatedVideoMemory`; software adapters skipped;
+//!      0.8.0: the card the game runs on when the game's settings name it, pccheck.rs);
 //!   2. the step: 12 GB and more — 20 (the maximum), 8 GB and more — 10 (the middle), less — the file is not touched
 //!      (with a little slack: a card sold as 12 GB reports 11.9–12 GiB);
 //!   3. only raised: a value at or above the step stays (the player's own choice above it is kept);
@@ -33,6 +35,11 @@
 //!   6. no fivem.cfg (FiveM never started on this PC) — nothing is created: FiveM writes its defaults at the first start,
 //!      the next «Играть» sets the budget. Read-only file, no access, a UTF-16 file — not touched;
 //!   7. anything else (no adapter, an error): a line in fivem-search.log, FiveM starts as before.
+//!
+//! 0.8.0 (README 7р): «Настройки» → «Графика»: three modes instead of the switch. «Авто по видеокарте» is the above, with
+//! the video memory of the card the game runs on (pccheck.rs: the game's `VideoCardDescription`; else the biggest card).
+//! «Вручную»: exactly the level the player chose, up or down (the same file rules: one line changes, a copy first,
+//! tmp and rename, nothing created). «Не трогать»: the file is not touched (as the switch off in 0.7.6).
 
 use std::path::{Path, PathBuf};
 
@@ -68,9 +75,54 @@ pub fn percent(scale: u32) -> u32 {
     scale.min(MAX) * 100 / MAX
 }
 
-/// Video memory as players know it: 12 GB for 11.9–12.1 GiB.
+/// Video memory as players know it (the size on the box): Windows reports a little less than the card has, the card
+/// keeps some for itself: 12 GB cards 11.9–12 GiB, the 32 GB one of the owner's PC 31.4 GiB (0.8.0: was rounded to 31).
+/// Cards come in whole sizes, so up to 0.7 GiB short counts as the next one.
 pub fn gigabytes(vram: u64) -> u32 {
-    ((vram + 512 * MIB) / (1024 * MIB)) as u32
+    ((vram + 717 * MIB) / (1024 * MIB)) as u32
+}
+
+/// FiveM's budget for «High»/«Very high» textures at this level, MiB: 3000 × (1 + level / 12).
+pub fn budget_mib(level: u32) -> u64 {
+    3000 * (12 + level.min(MAX) as u64) / 12
+}
+
+/// The highest level whose budget fits in 70 % of this video memory (the rest is the frame and the game's other buffers).
+/// The auto steps fit it: 8 GB → 10, 12 GB → 20.
+pub fn safe_max(vram: u64) -> u32 {
+    (0..=MAX).rev().find(|&l| budget_mib(l) * MIB * 10 <= vram.saturating_mul(7)).unwrap_or(0)
+}
+
+/// 0.8.0: what «Играть» does with the budget (settings.json `texBudgetMode`, `texBudgetLevel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// By the video memory (0.7.6): only raised, 8 GB → the middle, 12 GB → the maximum.
+    Auto,
+    /// Exactly this level (0..20), up or down.
+    Manual(u32),
+    /// Not touched.
+    Off,
+}
+
+impl Mode {
+    pub fn key(self) -> &'static str {
+        match self {
+            Mode::Auto => "auto",
+            Mode::Manual(_) => "manual",
+            Mode::Off => "off",
+        }
+    }
+}
+
+/// The mode from settings.json: "auto" | "manual" | "off"; anything else (settings of 0.7.6) — the old switch.
+pub fn mode_of(mode: &str, level: u32, switched_off: bool) -> Mode {
+    match mode {
+        "auto" => Mode::Auto,
+        "manual" => Mode::Manual(level.min(MAX)),
+        "off" => Mode::Off,
+        _ if switched_off => Mode::Off,
+        _ => Mode::Auto,
+    }
 }
 
 // ---------------------------------------------------------------- the cfg file (bytes)
@@ -194,6 +246,10 @@ pub enum Outcome {
     Same { vram: u64, was: u32, want: u32 },
     /// Raised; the file as it was is in `backup`.
     Written { vram: u64, was: Option<u32>, now: u32, backup: PathBuf },
+    /// 0.8.0, «Вручную»: already this level, not written.
+    LevelSame { level: u32 },
+    /// 0.8.0, «Вручную»: set (up or down); the file as it was is in `backup`.
+    LevelSet { was: Option<u32>, now: u32, backup: PathBuf },
     /// Could not read, copy or write it (FiveM starts as before).
     Failed { why: String },
 }
@@ -217,9 +273,18 @@ fn io_why(e: &std::io::Error, path: &Path) -> String {
     }
 }
 
+/// `%APPDATA%\CitizenFX`: fivem.cfg and the game's gta5_settings.xml (gfx.rs). 0.8.0: in the sandbox (sandbox.rs) its
+/// own CitizenFX folder. None: no `APPDATA` (not Windows).
+pub fn citizenfx_dir() -> Option<PathBuf> {
+    if let Some(root) = crate::sandbox::root() {
+        return Some(root.join("CitizenFX"));
+    }
+    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("CitizenFX"))
+}
+
 /// `%APPDATA%\CitizenFX\fivem.cfg`. None: no `APPDATA` (not Windows).
 pub fn cfg_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("CitizenFX").join(CFG))
+    citizenfx_dir().map(|d| d.join(CFG))
 }
 
 /// Brings the budget in `path` (fivem.cfg) up to the step for `vram`. Call only while FiveM is not running.
@@ -238,23 +303,52 @@ pub fn sync(path: &Path, vram: Option<u64>) -> Outcome {
     if was.unwrap_or(0) >= want {
         return Outcome::Same { vram, was: was.unwrap_or(0), want };
     }
+    match write_level(path, &raw, want) {
+        Ok(backup) => Outcome::Written { vram, was, now: want, backup },
+        Err(why) => Outcome::Failed { why },
+    }
+}
+
+/// The file with `level` written: a copy of it as it was first (`fivem.cfg.coldz-bak`), then tmp and a rename.
+fn write_level(path: &Path, raw: &[u8], level: u32) -> Result<PathBuf, String> {
     // a read-only fivem.cfg stays as it is (FiveM's own save fails on it too)
     if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
-        return Outcome::Failed { why: "не записать: файл только для чтения".into() };
+        return Err("не записать: файл только для чтения".into());
     }
     let dir = path.parent().unwrap_or(Path::new("."));
     let backup = dir.join(BACKUP);
-    if let Err(e) = std::fs::write(&backup, &raw) {
-        return Outcome::Failed { why: format!("не сделать копию {}: {}", backup.display(), io_why(&e, &backup)) };
+    if let Err(e) = std::fs::write(&backup, raw) {
+        return Err(format!("не сделать копию {}: {}", backup.display(), io_why(&e, &backup)));
     }
     let tmp = dir.join(TMP);
-    let new = rewrite(&raw, want);
+    let new = rewrite(raw, level);
     let written = std::fs::write(&tmp, &new).and_then(|_| std::fs::rename(&tmp, path));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
-        return Outcome::Failed { why: format!("не записать: {}", io_why(&e, path)) };
+        return Err(format!("не записать: {}", io_why(&e, path)));
     }
-    Outcome::Written { vram, was, now: want, backup }
+    Ok(backup)
+}
+
+/// 0.8.0, «Вручную»: exactly `level` in `path` (fivem.cfg), up or down. Call only while FiveM is not running.
+pub fn set_level(path: &Path, level: u32) -> Outcome {
+    let level = level.min(MAX);
+    let raw = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Outcome::NoFile,
+        Err(e) => return Outcome::Failed { why: format!("не прочитать: {}", io_why(&e, path)) },
+    };
+    if raw.starts_with(b"\xFF\xFE") || raw.starts_with(b"\xFE\xFF") {
+        return Outcome::Failed { why: "файл в UTF-16, не трогаем".into() };
+    }
+    let was = current(&raw);
+    if was == Some(level) {
+        return Outcome::LevelSame { level };
+    }
+    match write_level(path, &raw, level) {
+        Ok(backup) => Outcome::LevelSet { was, now: level, backup },
+        Err(why) => Outcome::Failed { why },
+    }
 }
 
 /// Log lines for the outcome (fivem-search.log).
@@ -274,35 +368,21 @@ pub fn log_lines(o: &Outcome) -> Vec<String> {
             format!("видеопамять {}: {KEY} {} → {now} ({} %)", gib(vram), val(was), percent(*now)),
             format!("копия до правки: {}", backup.display()),
         ],
+        Outcome::LevelSame { level } => vec![format!("вручную {level} ({} %): уже стоит, файл не тронут", percent(*level))],
+        Outcome::LevelSet { was, now, backup } => vec![
+            format!("вручную: {KEY} {} → {now} ({} %)", val(was), percent(*now)),
+            format!("копия до правки: {}", backup.display()),
+        ],
         Outcome::Failed { why } => vec![format!("ошибка: {why}; FiveM запускается как раньше")],
     }
 }
 
 // ---------------------------------------------------------------- video memory
 
-/// Dedicated video memory of the biggest hardware adapter (DXGI), bytes. None: no adapter answered.
-#[cfg(windows)]
+/// Dedicated video memory (DXGI), bytes, of the card the game runs on (0.8.0, pccheck.rs: the game's
+/// `VideoCardDescription`), else of the biggest hardware adapter (0.7.6). None: no adapter answered.
 pub fn vram() -> Option<u64> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
-    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
-    let mut best: Option<u64> = None;
-    for i in 0..16u32 {
-        let Ok(adapter) = (unsafe { factory.EnumAdapters1(i) }) else { break };
-        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
-        if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
-            continue;
-        }
-        let mem = desc.DedicatedVideoMemory as u64;
-        if mem > 0 && best.is_none_or(|b| mem > b) {
-            best = Some(mem);
-        }
-    }
-    best
-}
-
-#[cfg(not(windows))]
-pub fn vram() -> Option<u64> {
-    None
+    crate::pccheck::game_vram()
 }
 
 #[cfg(test)]
@@ -338,6 +418,9 @@ mod tests {
         assert_eq!(target(32 * GIB), Some(MAX));
         assert_eq!((percent(MAX), percent(MID), percent(8), percent(0), percent(30)), (100, 50, 40, 0, 100));
         assert_eq!((gigabytes(12_272 * MIB), gigabytes(8_176 * MIB), gigabytes(32 * GIB)), (12, 8, 32));
+        // 0.8.0: what this PC's cards report (RTX 5090 32 GB, RTX 2080 8 GB), and other usual ones
+        assert_eq!((gigabytes(32_186 * MIB), gigabytes(7_982 * MIB), gigabytes(24_156 * MIB)), (32, 8, 24));
+        assert_eq!((gigabytes(6 * GIB), gigabytes(3_993 * MIB), gigabytes(10 * GIB), gigabytes(0)), (6, 4, 10, 0));
     }
 
     #[test]
@@ -442,6 +525,69 @@ mod tests {
         assert!(matches!(sync(&cfg, Some(12 * GIB)), Outcome::Failed { .. }));
         assert_eq!(std::fs::read(&cfg).unwrap(), b"\xFF\xFEs\x00");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 0.8.0: «Вручную»: exactly the chosen level, up or down; the same file rules as «Авто».
+    #[test]
+    fn manual_level() {
+        let d = tmp("manual");
+        let cfg = d.join(CFG);
+        assert_eq!(set_level(&cfg, 12), Outcome::NoFile);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        // down from the owner's 20 to 8 (40 %): only that line, a copy of the file as it was, no temporary file
+        std::fs::write(&cfg, OWNER).unwrap();
+        let o = set_level(&cfg, 8);
+        assert_eq!(o, Outcome::LevelSet { was: Some(20), now: 8, backup: d.join(BACKUP) });
+        assert_eq!(std::fs::read(&cfg).unwrap(), rewrite(OWNER, 8));
+        assert_eq!(std::fs::read(d.join(BACKUP)).unwrap(), OWNER);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
+        assert_eq!(log_lines(&o)[0], "вручную: vid_budgetScale 20 → 8 (40 %)");
+        assert_eq!(o.raised(), None);
+        // the same again: not written
+        let before = std::fs::metadata(&cfg).unwrap().modified().unwrap();
+        assert_eq!(set_level(&cfg, 8), Outcome::LevelSame { level: 8 });
+        assert_eq!(std::fs::metadata(&cfg).unwrap().modified().unwrap(), before);
+        assert_eq!(log_lines(&Outcome::LevelSame { level: 8 })[0], "вручную 8 (40 %): уже стоит, файл не тронут");
+        // up, and above the slider: the maximum; no line: one at the end; 0 is a real level too
+        assert!(matches!(set_level(&cfg, 99), Outcome::LevelSet { was: Some(8), now: MAX, .. }));
+        std::fs::write(&cfg, b"seta \"a\" \"1\"\r\n").unwrap();
+        assert!(matches!(set_level(&cfg, 0), Outcome::LevelSet { was: None, now: 0, .. }));
+        assert_eq!(std::fs::read(&cfg).unwrap(), b"seta \"a\" \"1\"\r\nseta \"vid_budgetScale\" \"0\"\r\n");
+        // read-only and UTF-16: not touched
+        std::fs::write(&cfg, OWNER).unwrap();
+        let mut perm = std::fs::metadata(&cfg).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&cfg, perm.clone()).unwrap();
+        assert!(matches!(set_level(&cfg, 4), Outcome::Failed { .. }));
+        assert_eq!(std::fs::read(&cfg).unwrap(), OWNER);
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(&cfg, perm).unwrap();
+        std::fs::write(&cfg, b"\xFF\xFEs\x00").unwrap();
+        assert!(matches!(set_level(&cfg, 4), Outcome::Failed { .. }));
+        assert_eq!(std::fs::read(&cfg).unwrap(), b"\xFF\xFEs\x00");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn budget_and_safe_levels() {
+        assert_eq!((budget_mib(0), budget_mib(10), budget_mib(20), budget_mib(99)), (3000, 5500, 8000, 8000));
+        // 70 % of the video memory: the auto steps fit it exactly
+        for (gib, want) in [(2, 0), (4, 0), (6, 5), (8, 10), (10, 16), (11, 19), (12, 20), (16, 20), (32, 20)] {
+            assert_eq!(safe_max(gib * GIB), want, "{gib} GiB");
+        }
+        assert_eq!(safe_max(8_176 * MIB), 10);
+        assert_eq!(safe_max(0), 0);
+        assert!(safe_max(8 * GIB) >= target(8 * GIB).unwrap() && safe_max(12 * GIB) >= target(12 * GIB).unwrap());
+        // the mode from settings.json; settings of 0.7.6 (no mode) follow the old switch
+        assert_eq!(mode_of("", 0, false), Mode::Auto);
+        assert_eq!(mode_of("", 7, true), Mode::Off);
+        assert_eq!(mode_of("auto", 0, true), Mode::Auto);
+        assert_eq!(mode_of("manual", 14, false), Mode::Manual(14));
+        assert_eq!(mode_of("manual", 40, false), Mode::Manual(MAX));
+        assert_eq!(mode_of("off", 0, false), Mode::Off);
+        assert_eq!(mode_of("weird", 0, false), Mode::Auto);
+        assert_eq!((Mode::Auto.key(), Mode::Manual(3).key(), Mode::Off.key()), ("auto", "manual", "off"));
     }
 
     #[test]

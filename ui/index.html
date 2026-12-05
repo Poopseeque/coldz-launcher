@@ -197,11 +197,12 @@
           <input type="checkbox" id="pref-tray">
           <span class="check__text"><b data-i18n="pref_tray"></b><small data-i18n="pref_tray_hint"></small></span>
         </label>
-        <!-- 0.7.6: бюджет текстур FiveM под видеокарту (src-tauri/src/texbudget.rs): «Играть» поднимает его в fivem.cfg -->
-        <label class="check">
-          <input type="checkbox" id="pref-texbudget">
-          <span class="check__text"><b data-i18n="pref_texbudget"></b><small data-i18n="pref_texbudget_hint"></small></span>
-        </label>
+        <!-- 0.8.0 (README 7р): графика при входе, бюджет текстур (0.7.6 был галочкой здесь), проверка компьютера,
+             починить текстуры: своя карточка #gfx, тут одна строка с кнопкой -->
+        <div class="settings__gfx" id="settings-gfx">
+          <span class="check__text"><b data-i18n="gfx_title"></b><small id="gfx-summary"></small></span>
+          <button class="btn" id="btn-gfx-open" data-i18n="gfx_open"></button>
+        </div>
         <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
         <label class="check">
           <input type="checkbox" id="pref-netfix">
@@ -214,6 +215,77 @@
         <!-- 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs), как батник игрока -->
         <button class="btn" id="btn-reset-open" data-i18n="reset_open"></button>
         <button class="btn" id="btn-settings-close" data-i18n="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 0.8.0 (README 7р): «Графика и FPS». Вид простой, в стиле окна, отдельным блоком (.gfx): дизайн переоденет.
+       Пресет пишется в gta5_settings.xml перед запуском FiveM (src-tauri/src/gfx.rs), бюджет текстур в fivem.cfg
+       (texbudget.rs); при открытом FiveM ничего не пишется -->
+  <div class="dialog" id="gfx" hidden>
+    <div class="dialog__card gfx" role="dialog" aria-modal="true" aria-labelledby="gfx-title">
+      <h2 class="dialog__title" id="gfx-title" data-i18n="gfx_title"></h2>
+      <section class="gfx__block">
+        <b class="gfx__head" data-i18n="gfx_preset_title"></b>
+        <div class="gfx__choices" role="radiogroup" aria-labelledby="gfx-title">
+          <label class="gfx__choice"><input type="radio" name="gfx-preset" value=""><span data-i18n="gfx_keep"></span></label>
+          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="potato"><span data-i18n="gfx_potato"></span></label>
+          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="medium"><span data-i18n="gfx_medium"></span></label>
+          <label class="gfx__choice"><input type="radio" name="gfx-preset" value="good"><span data-i18n="gfx_good"></span></label>
+        </div>
+        <small class="gfx__hint" id="gfx-preset-hint"></small>
+        <small class="gfx__hint" data-i18n="gfx_applies"></small>
+        <p class="fivem__links" id="gfx-restore-row" hidden>
+          <button class="address__copy" id="btn-gfx-restore" data-i18n="gfx_restore"></button>
+        </p>
+      </section>
+      <section class="gfx__block">
+        <b class="gfx__head" data-i18n="pref_texbudget"></b>
+        <div class="gfx__choices" role="radiogroup">
+          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="auto"><span data-i18n="budget_auto"></span></label>
+          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="manual"><span data-i18n="budget_manual"></span></label>
+          <select class="gfx__level" id="gfx-budget-level" aria-label="%"></select>
+          <label class="gfx__choice"><input type="radio" name="gfx-budget" value="off"><span data-i18n="budget_off"></span></label>
+        </div>
+        <small class="gfx__hint" id="gfx-budget-hint"></small>
+        <small class="gfx__hint" id="gfx-vram"></small>
+      </section>
+      <p class="dialog__hint" id="gfx-status" hidden></p>
+      <div class="dialog__actions">
+        <button class="btn" id="btn-pc-open" data-i18n="pc_open"></button>
+        <button class="btn" id="btn-texfix-open" data-i18n="texfix_open"></button>
+        <button class="btn" id="btn-gfx-close" data-i18n="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 0.8.0: «Проверка компьютера» (src-tauri/src/pccheck.rs): только читает; правило рекомендации тут же -->
+  <div class="dialog" id="pc" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="pc-title">
+      <h2 class="dialog__title" id="pc-title" data-i18n="pc_title"></h2>
+      <ul class="netlist pclist" id="pc-list"></ul>
+      <p class="dialog__text gfx__rec" id="pc-rec"></p>
+      <p class="dialog__hint" id="pc-weaker" hidden data-i18n="pc_weaker"></p>
+      <p class="dialog__hint gfx__rule" data-i18n="pc_rule"></p>
+      <p class="dialog__hint" id="pc-result" hidden></p>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-pc-use" disabled></button>
+        <button class="btn" id="btn-pc-close" data-i18n="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 0.8.0: «Починить текстуры» (src-tauri/src/texfix.rs): сначала размер, очистка только по кнопке с ним, при
+       открытом FiveM нельзя -->
+  <div class="dialog" id="texfix" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="texfix-title">
+      <h2 class="dialog__title" id="texfix-title" data-i18n="texfix_title"></h2>
+      <p class="dialog__text" data-i18n="texfix_text"></p>
+      <p class="dialog__hint" id="texfix-size"></p>
+      <p class="dialog__hint" id="texfix-result" hidden></p>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-texfix-do" disabled></button>
+        <button class="btn" id="btn-texfix-close" data-i18n="close"></button>
       </div>
     </div>
   </div>

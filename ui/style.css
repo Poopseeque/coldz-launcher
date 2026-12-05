@@ -430,6 +430,42 @@ button, select { font: inherit; color: inherit; }
 #report-result[data-state="ok"] { color: #c9f5d9; }
 #report-result[data-state="bad"] { color: #ffb4b8; }
 
+/* 0.8.0: «Графика и FPS» (README 7р): plain blocks in the window's style, all under .gfx* / .settings__gfx, so the
+   design pass can restyle them without touching the rest. Choices are radio buttons drawn as small buttons. */
+.settings__gfx { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.settings__gfx .btn { flex: none; padding: 6px 14px; }
+.gfx__block { display: grid; gap: 6px; margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.gfx__head { color: var(--ink); font-weight: 600; }
+.gfx__choices { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gfx__choice { position: relative; cursor: pointer; }
+.gfx__choice input { position: absolute; opacity: 0; pointer-events: none; }
+.gfx__choice span {
+  display: inline-block; padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, .24); border-radius: 3px;
+  background: var(--panel); color: var(--muted); letter-spacing: .03em;
+}
+.gfx__choice:hover span { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.gfx__choice input:checked + span { background: var(--blood); border-color: rgba(224, 38, 46, .7); color: var(--ink); }
+.gfx__choice input:focus-visible + span { outline: 2px solid var(--blood-hi); outline-offset: 2px; }
+.gfx__level {
+  padding: 5px 6px; font: inherit; color: var(--ink);
+  background: var(--panel-solid); border: 1px solid rgba(255, 255, 255, .24); border-radius: 3px;
+}
+.gfx__level:disabled { opacity: .45; }
+.gfx__hint { display: block; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.gfx .fivem__links { margin-top: 0; }
+.gfx .dialog__hint { margin-top: 0; }
+.gfx__rec { margin-top: 12px; }
+.gfx__rule { font-size: 12px; }
+.pclist li span:first-of-type { overflow-wrap: anywhere; }
+.gfx__hint[data-state="bad"], #gfx-status[data-state="bad"], #texfix-result[data-state="bad"] { color: #ffb4b8; }
+#gfx-status[data-state="ok"], #texfix-result[data-state="ok"], #pc-result { color: #c9f5d9; }
+/* a low window (640 x 460): less air, the card scrolls */
+@media (max-height: 520px) {
+  .gfx__block { gap: 4px; margin-bottom: 8px; padding-bottom: 8px; }
+  .gfx__choice span { padding: 4px 10px; }
+}
+
 /* ---------- news / rules panel */
 .panel {
   display: flex; flex-direction: column;
