@@ -3,7 +3,7 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.8.0 (готово к выпуску: ветка `ui/v10-0512`, версия в файлах 0.8.0; не выпущено)
+## 0.8.0 (5.12.2026)
 
 - Новый вид лаунчера: вкладки «Помощь» и «Поддержка», погода и ближайшее событие сервера, главная новость справа. В настройках графика при входе («Картошка», «Средне», «Хорошо» или «Не трогать») и бюджет текстур, проверка компьютера и «Починить текстуры».
 - EN: A new look for the launcher: "Help" and "Support" tabs, the server's weather and next event, the main news on the right. In the settings: graphics on join ("Potato", "Medium", "Good" or "Don't change") and the texture budget, a PC check and "Fix textures".
