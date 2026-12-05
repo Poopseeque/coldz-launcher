@@ -173,6 +173,23 @@
       }
     },
     {
+      "id": "launcher-0.7.6",
+      "date": "2026-12-05",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.7.6",
+        "en": "Launcher 0.7.6",
+        "es": "Lanzador 0.7.6",
+        "pt-BR": "Launcher 0.7.6"
+      },
+      "body": {
+        "ru": "Если текстуры пропадают или мылятся: перед запуском FiveM лаунчер сам поднимает «Extended Texture Budget» под вашу видеокарту (12 ГБ видеопамяти и больше: до максимума, 8 ГБ: до середины). Ниже он его не опускает, выключается в настройках лаунчера. Лаунчер обновится сам.",
+        "en": "If textures disappear or look blurry: before starting FiveM, the launcher now raises the \"Extended Texture Budget\" for your graphics card (12 GB of video memory or more: to the maximum, 8 GB: to the middle). It never lowers it, and you can turn this off in the launcher settings. The launcher updates itself.",
+        "es": "Si las texturas desaparecen o se ven borrosas: antes de abrir FiveM, el lanzador sube el «Extended Texture Budget» según tu tarjeta gráfica (12 GB de memoria de vídeo o más: al máximo, 8 GB: a la mitad). Nunca lo baja y puedes desactivarlo en los ajustes del lanzador. El lanzador se actualiza solo.",
+        "pt-BR": "Se as texturas somem ou ficam borradas: antes de abrir o FiveM, o launcher aumenta o «Extended Texture Budget» conforme a sua placa de vídeo (12 GB de memória de vídeo ou mais: ao máximo, 8 GB: à metade). Ele nunca diminui, e dá para desligar nas configurações do launcher. O launcher se atualiza sozinho."
+      }
+    },
+    {
       "id": "launcher-0.7.5",
       "date": "2026-12-01",
       "pinned": false,
@@ -861,5 +878,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-03T18:49:52Z"
+  "signedAt": "2026-12-05T03:38:21Z"
 }
