@@ -3,6 +3,27 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.7.6
+
+- Перед запуском лаунчер поднимает в FiveM «Extended Texture Budget» под вашу видеокарту (12 ГБ видеопамяти и больше: до максимума, 8 ГБ: до середины), чтобы текстуры реже пропадали и мылились. Ниже он его не опускает никогда, выключается в настройках лаунчера.
+- EN: Before launch, the launcher raises FiveM's "Extended Texture Budget" for your graphics card (12 GB of video memory or more: to the maximum, 8 GB: to the middle), so textures disappear and blur less often. It never lowers it, and you can turn this off in the launcher settings.
+- ES: Antes de iniciar, el lanzador sube el «Extended Texture Budget» de FiveM según tu tarjeta gráfica (12 GB de memoria de vídeo o más: al máximo, 8 GB: a la mitad), para que las texturas desaparezcan y se vean borrosas menos. Nunca lo baja y puedes desactivarlo en los ajustes del lanzador.
+- PT-BR: Antes de abrir, o launcher aumenta o «Extended Texture Budget» do FiveM conforme a sua placa de vídeo (12 GB de memória de vídeo ou mais: ao máximo, 8 GB: à metade), para as texturas sumirem e borrarem menos. Ele nunca diminui, e dá para desligar nas configurações do launcher.
+- Зачем: Александр 05.12: «вшить текстур бюджет на максималку в лаунчер». Игроки 04.12: текстуры пропадают и мылятся
+  (RTX 3060 12 ГБ). Бюджет текстур FiveM от видеокарты не зависит: 3000 МиБ × (1 + ползунок/12), у ползунка 0 это 2,93 ГиБ
+  на всех картах, у 10 — 5,37 ГиБ, у 20 (максимум) — 7,81 ГиБ.
+- `texbudget.rs`: видеопамять самой большой видеокарты (DXGI, программные адаптеры мимо); от 11,5 ГиБ (карта 12 ГБ) ступень
+  20, от 7,5 ГиБ (8 ГБ) ступень 10, меньше — файл не трогаем. `%APPDATA%\CitizenFXivem.cfg`, строка
+  `seta "vid_budgetScale" "N"` (так её пишет сам FiveM): только поднимаем, копия `fivem.cfg.coldz-bak` перед правкой, запись
+  через `fivem.cfg.coldz-tmp` и переименование, остальные байты как были. Нет файла — не создаём; только для чтения или UTF-16 —
+  не трогаем. Только когда FiveM не запущен (`Decision::Launch`), рядом с записью сборки игры (README 7м). Подробно — README 7п.
+- Галочка «Бюджет текстур FiveM под видеокарту» в «Настройках» (по умолчанию включена, `settings.json → texBudgetOff`);
+  выключатель без выпуска `news.json → "texBudget": { "preset": false }`. Под «Играть» строка `launched_budget`, в
+  `fivem-search.log` запись ««Играть»: бюджет текстур FiveM (fivem.cfg)».
+- В выпуске и короткие строки настроек (ветка `ui/prefs-short-0312`, 03.12, раньше не выходила).
+- Тесты: `texbudget::tests` (ступени, чтение как у FiveM, только эта строка, нет строки, файл на диске, журнал, видеопамять
+  этого ПК), `tex_budget_switches`, `tex_budget_in_the_window`; ручной `copy_of_a_real_file` (`--ignored`, только копия).
+
 ## 0.7.5
 
 - Перед каждым включением помощи со связью лаунчер показывает окно: пока он открыт, FiveM, Discord и Telegram работают через помощь COLDZ, свои VPN и похожие программы не нужны. Если такие запущены, в окне видно, что выключится.

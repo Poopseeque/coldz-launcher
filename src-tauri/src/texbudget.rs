@@ -1,0 +1,493 @@
+//! 0.7.6: FiveM's «Extended Texture Budget» under the player's graphics card, before FiveM starts (README 7п).
+//!
+//! What was (4.12.2026, «текстуры пропадают»): players with 8–12 GB of video memory keep FiveM's texture budget slider at
+//! 0, and in a crowd the streamer runs out of its budget: textures go grey, blurry or vanish. The slider is FiveM's own
+//! setting; nothing on the server can change it.
+//!
+//! Where FiveM keeps it (checked 4.12.2026 on the owner's PC and in citizenfx/fivem):
+//!   * the console variable `vid_budgetScale` (`ConVar_Archive`, default 0,
+//!     `code/components/gta-streaming-five/src/PatchExtendedBudgeting.cpp`), saved by FiveM itself with its other archived
+//!     variables in `%APPDATA%\CitizenFX\fivem.cfg` as `seta "vid_budgetScale" "20"` (`glue.dll`: `fxd:/%s%s.cfg`;
+//!     `fxd:/` is `%APPDATA%\CitizenFX`, where `gta5_settings.xml` and `kvs` live too). FiveM runs the file at start, so a
+//!     line written while FiveM is closed is what FiveM starts with;
+//!   * the slider «Extended Texture Budget» (Settings → Graphics; FiveM reuses the game's `PREF_VID_STEREO_CONVERGENCE`
+//!     slider, `FiveM.app\citizen\common\data\ui\pausemenu.xml`) goes 0..20, 5 % a step: 40 % = 8 (a FiveM developer on
+//!     forum.cfx.re, 30.01.2023), the owner's slider at 100 % = 20 in his fivem.cfg;
+//!   * the budget of «High»/«Very high» texture quality = 3000 MiB × (1 + value / 12): 2.93 GiB at 0, 5.37 GiB at 10,
+//!     7.81 GiB at 20 («Normal» ÷1.5, «Low» ÷2). No clamp in FiveM: values above 20 only come from hand edits.
+//!     FiveM developers warn: a budget above the card's real memory gives stutters instead of missing textures.
+//!     Hence the steps below.
+//!   * «Texture quality» itself is the game's setting (`%APPDATA%\CitizenFX\gta5_settings.xml`, `<TextureQuality
+//!     value="0|1|2" />`: normal, high, very high). Not touched (Alexander 5.12: only the budget).
+//!
+//! What the launcher does (lib.rs `play`, only when FiveM is NOT running: a running FiveM writes the file itself; and
+//! only while «Настройки» → the switch is on (default) and `texBudget.preset` is not false):
+//!   1. the video memory: the biggest hardware adapter by DXGI (`DedicatedVideoMemory`; software adapters skipped);
+//!   2. the step: 12 GB and more — 20 (the maximum), 8 GB and more — 10 (the middle), less — the file is not touched
+//!      (with a little slack: a card sold as 12 GB reports 11.9–12 GiB);
+//!   3. only raised: a value at or above the step stays (the player's own choice above it is kept);
+//!   4. only the `vid_budgetScale` lines change (each of them: a cfg runs to the end, the last one wins); no line — one
+//!      `seta` line at the end. Every other byte of the file stays; line ends as in the file;
+//!   5. before the change a copy of the file as it was: `fivem.cfg.coldz-bak` next to it (the last copy before the last
+//!      change); the write goes through `fivem.cfg.coldz-tmp` and a rename;
+//!   6. no fivem.cfg (FiveM never started on this PC) — nothing is created: FiveM writes its defaults at the first start,
+//!      the next «Играть» sets the budget. Read-only file, no access, a UTF-16 file — not touched;
+//!   7. anything else (no adapter, an error): a line in fivem-search.log, FiveM starts as before.
+
+use std::path::{Path, PathBuf};
+
+pub const CFG: &str = "fivem.cfg";
+pub const BACKUP: &str = "fivem.cfg.coldz-bak";
+const TMP: &str = "fivem.cfg.coldz-tmp";
+pub const KEY: &str = "vid_budgetScale";
+
+/// The slider's maximum (100 %).
+pub const MAX: u32 = 20;
+/// The slider's middle (50 %).
+pub const MID: u32 = 10;
+
+const MIB: u64 = 1024 * 1024;
+/// «12 GB and more»: 11.5 GiB (cards sold as 12 GB report 11.9–12 GiB; an 11 GB card is the middle step).
+pub const MAX_FROM: u64 = 11_776 * MIB;
+/// «8 GB and more»: 7.5 GiB (AMD 8 GB cards report 7.98 GiB).
+pub const MID_FROM: u64 = 7_680 * MIB;
+
+/// The step for this much video memory. None: less than 8 GB, the launcher does not touch the budget.
+pub fn target(vram: u64) -> Option<u32> {
+    if vram >= MAX_FROM {
+        Some(MAX)
+    } else if vram >= MID_FROM {
+        Some(MID)
+    } else {
+        None
+    }
+}
+
+/// The slider as FiveM shows it: 20 → 100 %.
+pub fn percent(scale: u32) -> u32 {
+    scale.min(MAX) * 100 / MAX
+}
+
+/// Video memory as players know it: 12 GB for 11.9–12.1 GiB.
+pub fn gigabytes(vram: u64) -> u32 {
+    ((vram + 512 * MIB) / (1024 * MIB)) as u32
+}
+
+// ---------------------------------------------------------------- the cfg file (bytes)
+
+/// Lines of the file: (start, end of the text, end with the line break).
+fn lines(b: &[u8]) -> Vec<(usize, usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < b.len() {
+        let nl = b[start..].iter().position(|&c| c == b'\n').map(|i| start + i);
+        let full = nl.map_or(b.len(), |i| i + 1);
+        let mut end = nl.unwrap_or(b.len());
+        if end > start && b[end - 1] == b'\r' {
+            end -= 1;
+        }
+        out.push((start, end, full));
+        start = full;
+    }
+    out
+}
+
+/// Up to `n` tokens of a cfg line the way FiveM's console splits them: words, or "quoted" text; `//` starts a comment.
+fn tokens(text: &[u8], n: usize) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while out.len() < n {
+        while i < text.len() && (text[i] == b' ' || text[i] == b'\t') {
+            i += 1;
+        }
+        if i >= text.len() || text[i..].starts_with(b"//") || text[i] == b';' {
+            break;
+        }
+        if text[i] == b'"' {
+            let s = i + 1;
+            let e = text[s..].iter().position(|&c| c == b'"').map_or(text.len(), |p| s + p);
+            out.push(&text[s..e]);
+            i = (e + 1).min(text.len());
+        } else {
+            let s = i;
+            while i < text.len() && !matches!(text[i], b' ' | b'\t' | b'"' | b';') {
+                i += 1;
+            }
+            out.push(&text[s..i]);
+        }
+    }
+    out
+}
+
+/// The value a `set`/`seta vid_budgetScale <value>` line sets (None: another line). A value FiveM cannot read as a
+/// number counts as 0, as its integer variable would.
+fn line_value(text: &[u8]) -> Option<u32> {
+    let t = tokens(text, 3);
+    if t.len() < 2 || !(t[0].eq_ignore_ascii_case(b"seta") || t[0].eq_ignore_ascii_case(b"set")) {
+        return None;
+    }
+    if !t[1].eq_ignore_ascii_case(KEY.as_bytes()) {
+        return None;
+    }
+    let v = t.get(2).copied().unwrap_or(b"");
+    let digits: Vec<u8> = v.iter().copied().skip_while(|c| *c == b' ').take_while(u8::is_ascii_digit).collect();
+    Some(std::str::from_utf8(&digits).ok().and_then(|d| d.parse::<u32>().ok()).unwrap_or(0))
+}
+
+/// What FiveM starts with: the last `vid_budgetScale` line of the file. None: no such line (FiveM's default, 0).
+pub fn current(b: &[u8]) -> Option<u32> {
+    let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
+    lines(b).iter().filter_map(|&(s, e, _)| line_value(&b[s..e])).last()
+}
+
+/// The line break of the file: CRLF unless it only has LF (FiveM writes CRLF).
+fn newline(b: &[u8]) -> &'static [u8] {
+    if b.windows(2).any(|w| w == b"\r\n") || !b.contains(&b'\n') {
+        b"\r\n"
+    } else {
+        b"\n"
+    }
+}
+
+/// The line FiveM itself writes.
+pub fn line(scale: u32) -> String {
+    format!("seta \"{KEY}\" \"{scale}\"")
+}
+
+/// The file with every `vid_budgetScale` line set to `scale` (their line breaks kept); no such line — one at the end.
+pub fn rewrite(b: &[u8], scale: u32) -> Vec<u8> {
+    let new = line(scale).into_bytes();
+    let bom = if b.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let mut out = b[..bom].to_vec();
+    let body = &b[bom..];
+    let mut found = false;
+    for (s, e, full) in lines(body) {
+        if line_value(&body[s..e]).is_some() {
+            found = true;
+            out.extend_from_slice(&new);
+            out.extend_from_slice(&body[e..full]);
+        } else {
+            out.extend_from_slice(&body[s..full]);
+        }
+    }
+    if !found {
+        let nl = newline(body);
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.extend_from_slice(nl);
+        }
+        out.extend_from_slice(&new);
+        out.extend_from_slice(nl);
+    }
+    out
+}
+
+/// What happened to fivem.cfg.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// No fivem.cfg: FiveM has not started on this PC yet; nothing created.
+    NoFile,
+    /// The video memory is unknown (no hardware adapter answered): not touched.
+    NoVram,
+    /// Less than 8 GB of video memory: not touched.
+    Small { vram: u64, was: Option<u32> },
+    /// Already at the step or above it: not written.
+    Same { vram: u64, was: u32, want: u32 },
+    /// Raised; the file as it was is in `backup`.
+    Written { vram: u64, was: Option<u32>, now: u32, backup: PathBuf },
+    /// Could not read, copy or write it (FiveM starts as before).
+    Failed { why: String },
+}
+
+impl Outcome {
+    /// For the window: the value now and the video memory, when the launcher has just raised it.
+    pub fn raised(&self) -> Option<(u32, u64)> {
+        match self {
+            Outcome::Written { vram, now, .. } => Some((*now, *vram)),
+            _ => None,
+        }
+    }
+}
+
+fn io_why(e: &std::io::Error, path: &Path) -> String {
+    let read_only = std::fs::metadata(path).map(|m| m.permissions().readonly()).unwrap_or(false);
+    match e.kind() {
+        _ if read_only => format!("файл только для чтения ({e})"),
+        std::io::ErrorKind::PermissionDenied => format!("нет доступа ({e})"),
+        _ => e.to_string(),
+    }
+}
+
+/// `%APPDATA%\CitizenFX\fivem.cfg`. None: no `APPDATA` (not Windows).
+pub fn cfg_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("CitizenFX").join(CFG))
+}
+
+/// Brings the budget in `path` (fivem.cfg) up to the step for `vram`. Call only while FiveM is not running.
+pub fn sync(path: &Path, vram: Option<u64>) -> Outcome {
+    let raw = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Outcome::NoFile,
+        Err(e) => return Outcome::Failed { why: format!("не прочитать: {}", io_why(&e, path)) },
+    };
+    if raw.starts_with(b"\xFF\xFE") || raw.starts_with(b"\xFE\xFF") {
+        return Outcome::Failed { why: "файл в UTF-16, не трогаем".into() };
+    }
+    let was = current(&raw);
+    let Some(vram) = vram else { return Outcome::NoVram };
+    let Some(want) = target(vram) else { return Outcome::Small { vram, was } };
+    if was.unwrap_or(0) >= want {
+        return Outcome::Same { vram, was: was.unwrap_or(0), want };
+    }
+    // a read-only fivem.cfg stays as it is (FiveM's own save fails on it too)
+    if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Outcome::Failed { why: "не записать: файл только для чтения".into() };
+    }
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let backup = dir.join(BACKUP);
+    if let Err(e) = std::fs::write(&backup, &raw) {
+        return Outcome::Failed { why: format!("не сделать копию {}: {}", backup.display(), io_why(&e, &backup)) };
+    }
+    let tmp = dir.join(TMP);
+    let new = rewrite(&raw, want);
+    let written = std::fs::write(&tmp, &new).and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Outcome::Failed { why: format!("не записать: {}", io_why(&e, path)) };
+    }
+    Outcome::Written { vram, was, now: want, backup }
+}
+
+/// Log lines for the outcome (fivem-search.log).
+pub fn log_lines(o: &Outcome) -> Vec<String> {
+    let gib = |v: &u64| format!("{:.1} ГиБ", *v as f64 / (1024.0 * MIB as f64));
+    let val = |v: &Option<u32>| v.map_or("(нет строки, 0)".to_string(), |v| v.to_string());
+    match o {
+        Outcome::NoFile => vec!["нет fivem.cfg (FiveM здесь ещё не запускался): не создаём".into()],
+        Outcome::NoVram => vec!["видеопамять не узнать (DXGI): не трогаем".into()],
+        Outcome::Small { vram, was } => {
+            vec![format!("видеопамять {}: меньше 8 ГБ, не трогаем; {KEY} = {}", gib(vram), val(was))]
+        }
+        Outcome::Same { vram, was, want } => {
+            vec![format!("видеопамять {}: нужно {want}, стоит {was}: не меньше, файл не тронут", gib(vram))]
+        }
+        Outcome::Written { vram, was, now, backup } => vec![
+            format!("видеопамять {}: {KEY} {} → {now} ({} %)", gib(vram), val(was), percent(*now)),
+            format!("копия до правки: {}", backup.display()),
+        ],
+        Outcome::Failed { why } => vec![format!("ошибка: {why}; FiveM запускается как раньше")],
+    }
+}
+
+// ---------------------------------------------------------------- video memory
+
+/// Dedicated video memory of the biggest hardware adapter (DXGI), bytes. None: no adapter answered.
+#[cfg(windows)]
+pub fn vram() -> Option<u64> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let mut best: Option<u64> = None;
+    for i in 0..16u32 {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(i) }) else { break };
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
+        if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+            continue;
+        }
+        let mem = desc.DedicatedVideoMemory as u64;
+        if mem > 0 && best.is_none_or(|b| mem > b) {
+            best = Some(mem);
+        }
+    }
+    best
+}
+
+#[cfg(not(windows))]
+pub fn vram() -> Option<u64> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tail of the owner's fivem.cfg (4.12.2026), as FiveM writes it: sorted, CRLF.
+    const OWNER: &[u8] = b"// generated by CitizenFX\r\nunbindall\r\nseta \"ui_selectMusic\" \"dlc_awxm2018_theme_5_stems\"\r\nseta \"uiConnectHost\" \"\"\r\nseta \"vid_budgetScale\" \"20\"\r\nseta \"voice_enableNoiseSuppression\" \"true\"\r\n";
+    const GIB: u64 = 1024 * MIB;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coldz-texbudget-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn steps_by_video_memory() {
+        assert_eq!(target(0), None);
+        assert_eq!(target(4 * GIB), None);
+        assert_eq!(target(6 * GIB), None);
+        assert_eq!(target(7_679 * MIB), None);
+        // AMD 8 GB (8176 MiB) and NVIDIA 8 GB (8192 MiB)
+        assert_eq!(target(8_176 * MIB), Some(MID));
+        assert_eq!(target(8 * GIB), Some(MID));
+        assert_eq!(target(10 * GIB), Some(MID));
+        assert_eq!(target(11 * GIB), Some(MID));
+        // 12 GB cards report 11.9–12 GiB
+        assert_eq!(target(12_272 * MIB), Some(MAX));
+        assert_eq!(target(12 * GIB), Some(MAX));
+        assert_eq!(target(16 * GIB), Some(MAX));
+        assert_eq!(target(32 * GIB), Some(MAX));
+        assert_eq!((percent(MAX), percent(MID), percent(8), percent(0), percent(30)), (100, 50, 40, 0, 100));
+        assert_eq!((gigabytes(12_272 * MIB), gigabytes(8_176 * MIB), gigabytes(32 * GIB)), (12, 8, 32));
+    }
+
+    #[test]
+    fn reads_the_value_like_fivem() {
+        assert_eq!(current(OWNER), Some(20));
+        assert_eq!(current(b""), None);
+        assert_eq!(current(b"seta \"ui_selectMusic\" \"x\"\r\n"), None);
+        // set or seta, quotes or not, any case; the last line wins
+        assert_eq!(current(b"set vid_budgetScale 8\n"), Some(8));
+        assert_eq!(current(b"SETA \"VID_BUDGETSCALE\" \"12\""), Some(12));
+        assert_eq!(current(b"seta \"vid_budgetScale\" \"4\"\r\nseta \"vid_budgetScale\" \"16\"\r\n"), Some(16));
+        assert_eq!(current(b"  seta\t\"vid_budgetScale\"\t\"6\"  // mine\r\n"), Some(6));
+        // not a number for FiveM's integer: 0; another variable with the same start: not ours
+        assert_eq!(current(b"seta \"vid_budgetScale\" \"abc\"\r\n"), Some(0));
+        assert_eq!(current(b"seta \"vid_budgetScale\" \"-3\"\r\n"), Some(0));
+        assert_eq!(current(b"seta \"vid_budgetScale2\" \"9\"\r\nseta \"vid_budget\" \"9\"\r\n"), None);
+        assert_eq!(current(b"// seta \"vid_budgetScale\" \"9\"\r\n"), None);
+        // a UTF-8 BOM before the first line
+        assert_eq!(current(b"\xEF\xBB\xBFseta \"vid_budgetScale\" \"2\"\r\n"), Some(2));
+    }
+
+    #[test]
+    fn only_that_line_changes() {
+        let low = b"// generated by CitizenFX\r\nseta \"cl_nickname\" \"\xD0\x92\xD0\xB0\xD1\x81\xD1\x8F\"\r\nseta \"vid_budgetScale\" \"0\"\r\nseta \"voice_enableNoiseSuppression\" \"true\"\r\n";
+        let new = rewrite(low, MAX);
+        assert_eq!(new, b"// generated by CitizenFX\r\nseta \"cl_nickname\" \"\xD0\x92\xD0\xB0\xD1\x81\xD1\x8F\"\r\nseta \"vid_budgetScale\" \"20\"\r\nseta \"voice_enableNoiseSuppression\" \"true\"\r\n");
+        assert_eq!(current(&new), Some(20));
+        // every line of it (the last one wins), each keeps its own line break; the last line without a break stays so
+        let two = b"set vid_budgetScale 2\nseta \"a\" \"1\"\r\nseta \"vid_budgetScale\" \"4\"";
+        assert_eq!(rewrite(two, MID), b"seta \"vid_budgetScale\" \"10\"\nseta \"a\" \"1\"\r\nseta \"vid_budgetScale\" \"10\"");
+        // the BOM stays
+        assert_eq!(rewrite(b"\xEF\xBB\xBFseta \"vid_budgetScale\" \"0\"\r\n", MAX), b"\xEF\xBB\xBFseta \"vid_budgetScale\" \"20\"\r\n");
+    }
+
+    #[test]
+    fn missing_line_goes_to_the_end() {
+        assert_eq!(rewrite(b"seta \"a\" \"1\"\r\nseta \"b\" \"2\"\r\n", MID), b"seta \"a\" \"1\"\r\nseta \"b\" \"2\"\r\nseta \"vid_budgetScale\" \"10\"\r\n");
+        // no break after the last line: one is added first; LF files get LF
+        assert_eq!(rewrite(b"seta \"a\" \"1\"\nseta \"b\" \"2\"", MAX), b"seta \"a\" \"1\"\nseta \"b\" \"2\"\nseta \"vid_budgetScale\" \"20\"\n");
+        assert_eq!(rewrite(b"", MAX), b"seta \"vid_budgetScale\" \"20\"\r\n");
+        assert_eq!(line(MAX), "seta \"vid_budgetScale\" \"20\"");
+    }
+
+    #[test]
+    fn file_on_disk() {
+        // no fivem.cfg: nothing created
+        let d = tmp("nofile");
+        assert_eq!(sync(&d.join(CFG), Some(12 * GIB)), Outcome::NoFile);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&d);
+
+        let d = tmp("raise");
+        let cfg = d.join(CFG);
+        let low = b"// generated by CitizenFX\r\nseta \"uiConnectHost\" \"\"\r\nseta \"vid_budgetScale\" \"0\"\r\nseta \"voice_enableNoiseSuppression\" \"true\"\r\n";
+        std::fs::write(&cfg, low).unwrap();
+        // less than 8 GB or unknown: not touched, no copy
+        assert_eq!(sync(&cfg, Some(6 * GIB)), Outcome::Small { vram: 6 * GIB, was: Some(0) });
+        assert_eq!(sync(&cfg, None), Outcome::NoVram);
+        assert_eq!(std::fs::read(&cfg).unwrap(), low);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        // 8 GB: the middle; the copy is the file as it was; no temporary file left
+        let o = sync(&cfg, Some(8 * GIB));
+        assert_eq!(o, Outcome::Written { vram: 8 * GIB, was: Some(0), now: MID, backup: d.join(BACKUP) });
+        assert_eq!(o.raised(), Some((MID, 8 * GIB)));
+        assert_eq!(std::fs::read(d.join(BACKUP)).unwrap(), low);
+        assert_eq!(current(&std::fs::read(&cfg).unwrap()), Some(MID));
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
+        assert_eq!(log_lines(&o)[0], "видеопамять 8.0 ГиБ: vid_budgetScale 0 → 10 (50 %)");
+        // the same card again: not written (the time of the file stays)
+        let before = std::fs::metadata(&cfg).unwrap().modified().unwrap();
+        assert_eq!(sync(&cfg, Some(8 * GIB)), Outcome::Same { vram: 8 * GIB, was: MID, want: MID });
+        assert_eq!(std::fs::metadata(&cfg).unwrap().modified().unwrap(), before);
+        // 12 GB: up to the maximum; the copy is now the file with the middle
+        let mid_file = std::fs::read(&cfg).unwrap();
+        let o = sync(&cfg, Some(12 * GIB));
+        assert_eq!(o.raised(), Some((MAX, 12 * GIB)));
+        assert_eq!(std::fs::read(d.join(BACKUP)).unwrap(), mid_file);
+        assert_eq!(std::fs::read(&cfg).unwrap(), rewrite(low, MAX));
+        // never lowered: the owner's 20 with an 8 GB card, a hand-made 30 with 12 GB
+        std::fs::write(&cfg, OWNER).unwrap();
+        assert_eq!(sync(&cfg, Some(8 * GIB)), Outcome::Same { vram: 8 * GIB, was: 20, want: MID });
+        std::fs::write(&cfg, b"seta \"vid_budgetScale\" \"30\"\r\n").unwrap();
+        assert!(matches!(sync(&cfg, Some(24 * GIB)), Outcome::Same { was: 30, .. }));
+        // no line yet: added at the end
+        std::fs::write(&cfg, b"seta \"a\" \"1\"\r\n").unwrap();
+        assert!(matches!(sync(&cfg, Some(16 * GIB)), Outcome::Written { was: None, now: MAX, .. }));
+        assert_eq!(std::fs::read(&cfg).unwrap(), b"seta \"a\" \"1\"\r\nseta \"vid_budgetScale\" \"20\"\r\n");
+        // read-only: left as it is, the error is said
+        std::fs::write(&cfg, low).unwrap();
+        let mut perm = std::fs::metadata(&cfg).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&cfg, perm.clone()).unwrap();
+        let o = sync(&cfg, Some(12 * GIB));
+        assert!(matches!(&o, Outcome::Failed { why } if why.contains("только для чтения")), "{o:?}");
+        assert_eq!(std::fs::read(&cfg).unwrap(), low);
+        assert!(log_lines(&o)[0].starts_with("ошибка: не записать: файл только для чтения"));
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(&cfg, perm).unwrap();
+        // UTF-16: not touched
+        std::fs::write(&cfg, b"\xFF\xFEs\x00").unwrap();
+        assert!(matches!(sync(&cfg, Some(12 * GIB)), Outcome::Failed { .. }));
+        assert_eq!(std::fs::read(&cfg).unwrap(), b"\xFF\xFEs\x00");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_lines_say_what_happened() {
+        assert_eq!(log_lines(&Outcome::NoFile), ["нет fivem.cfg (FiveM здесь ещё не запускался): не создаём"]);
+        assert_eq!(log_lines(&Outcome::Small { vram: 6 * GIB, was: None }), ["видеопамять 6.0 ГиБ: меньше 8 ГБ, не трогаем; vid_budgetScale = (нет строки, 0)"]);
+        assert_eq!(log_lines(&Outcome::Same { vram: 32 * GIB, was: 20, want: 20 }), ["видеопамять 32.0 ГиБ: нужно 20, стоит 20: не меньше, файл не тронут"]);
+        assert_eq!(Outcome::NoVram.raised(), None);
+    }
+
+    #[test]
+    fn cfg_in_appdata_citizenfx() {
+        if let Some(p) = cfg_path() {
+            assert!(p.ends_with(Path::new("CitizenFX").join("fivem.cfg")), "{}", p.display());
+        }
+    }
+
+    /// The real adapters of this PC: only reads (DXGI), nothing is written.
+    #[test]
+    fn video_memory_of_this_pc() {
+        if let Some(v) = vram() {
+            assert!(v > 0);
+            eprintln!("video memory: {} MiB → step {:?}", v / MIB, target(v));
+        }
+    }
+
+    /// A copy of a real fivem.cfg: `COLDZ_TEXBUDGET_COPY=<copy> COLDZ_TEXBUDGET_VRAM_GIB=12 cargo test -- --ignored
+    /// copy_of_a_real_file`. Never the file in %APPDATA%: the test refuses a path inside CitizenFX.
+    #[test]
+    #[ignore]
+    fn copy_of_a_real_file() {
+        let Some(path) = std::env::var_os("COLDZ_TEXBUDGET_COPY").map(PathBuf::from) else { return };
+        assert!(!path.to_string_lossy().to_lowercase().contains("citizenfx"), "only a copy");
+        let gib: u64 = std::env::var("COLDZ_TEXBUDGET_VRAM_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(12);
+        let before = std::fs::read(&path).unwrap();
+        let o = sync(&path, Some(gib * GIB));
+        let after = std::fs::read(&path).unwrap();
+        eprintln!("{o:?}");
+        for l in log_lines(&o) {
+            eprintln!("{l}");
+        }
+        let changed: Vec<String> = lines(&after)
+            .iter()
+            .map(|&(s, e, _)| String::from_utf8_lossy(&after[s..e]).into_owned())
+            .filter(|l| !before.windows(l.len().max(1)).any(|w| w == l.as_bytes()))
+            .collect();
+        eprintln!("строк до {}, после {}; новые строки: {changed:?}", lines(&before).len(), lines(&after).len());
+    }
+}

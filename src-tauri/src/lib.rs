@@ -18,6 +18,9 @@
 //!     downloads the build data in its start window, not inside the game,
 //!   * 0.5.4: when the server's build needs FiveM's override `update.rpf` (storage.rs), downloads it into FiveM's cache
 //!     before FiveM starts, from FiveM's own address, continuing after a break, checked by SHA-1,
+//!   * 0.7.6: before starting FiveM raises FiveM's «Extended Texture Budget» (`vid_budgetScale` in
+//!     `%APPDATA%\CitizenFX\fivem.cfg`) for the graphics card: 12 GB and more — the maximum, 8 GB — the middle, less —
+//!     not touched; only raised, a copy of the file first, a switch in «Настройки» (texbudget.rs),
 //!   * updates itself through the Tauri updater (signed with our own key).
 
 mod conflicts;
@@ -34,6 +37,7 @@ mod signin;
 mod startup;
 mod storage;
 mod support;
+mod texbudget;
 mod tunnel;
 mod window;
 mod zapret;
@@ -117,6 +121,10 @@ struct Config {
     /// `gameBuild.preset` in news.json wins.
     #[serde(default)]
     game_build: GameBuildSwitch,
+    /// 0.7.6 (texbudget.rs): `{"preset": false}` — the launcher does not touch FiveM's texture budget (fivem.cfg) for
+    /// anybody. `texBudget.preset` in news.json wins. The player's own switch is in «Настройки» (settings.json).
+    #[serde(default)]
+    tex_budget: GameBuildSwitch,
 }
 
 /// 0.5.4: the remote switch for writing CitizenFX.ini (gamebuild.rs).
@@ -264,6 +272,17 @@ fn preset_on(remote: Option<bool>, built_in: &GameBuildSwitch) -> bool {
     remote.unwrap_or(built_in.preset)
 }
 
+/// 0.7.6: `texBudget.preset` from news.json. `None` = no such key (or not true/false): launcher.config.json decides.
+fn remote_tex_budget() -> &'static RwLock<Option<bool>> {
+    static S: OnceLock<RwLock<Option<bool>>> = OnceLock::new();
+    S.get_or_init(|| RwLock::new(None))
+}
+
+/// `texBudget.preset` of a news file: Some only for a real true/false.
+fn tex_budget_of_feed(v: &serde_json::Value) -> Option<bool> {
+    v.get("texBudget").and_then(|g| g.get("preset")).and_then(|p| p.as_bool())
+}
+
 /// FiveM's override files in use (storage.rs `clean`): from news.json, or the built-in ones.
 fn effective_storage() -> Vec<storage::Entry> {
     let remote = remote_storage().read().ok().and_then(|g| g.clone());
@@ -332,6 +351,10 @@ fn apply_feed(v: &serde_json::Value) {
     // 0.5.4: `gameBuild: {"preset": false}` — CitizenFX.ini is not touched; missing or not true/false = built-in
     if let Ok(mut slot) = remote_preset().write() {
         *slot = preset_of_feed(v);
+    }
+    // 0.7.6: `texBudget: {"preset": false}` — fivem.cfg is not touched; missing or not true/false = built-in
+    if let Ok(mut slot) = remote_tex_budget().write() {
+        *slot = tex_budget_of_feed(v);
     }
 }
 
@@ -595,6 +618,17 @@ struct PlayResult {
     /// 0.5.4: the launcher has just set FiveM's game build settings (CitizenFX.ini written or created): FiveM may
     /// offer to update the game data first (the window says to press «Continue» and wait).
     build: bool,
+    /// 0.7.6: the launcher has just raised FiveM's texture budget (texbudget.rs): the window says so in one line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    budget: Option<BudgetRaised>,
+}
+
+/// 0.7.6: what the window says after «Играть»: the slider as FiveM shows it and the video memory, in whole GB.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct BudgetRaised {
+    percent: u32,
+    vram_gb: u32,
 }
 
 // ---------------------------------------------------------------- game build (0.5.4, gamebuild.rs)
@@ -815,6 +849,38 @@ fn sync_game_build(app: &AppHandle, exe: &std::path::Path, address: &str) -> boo
     written
 }
 
+/// 0.7.6: right before FiveM starts (FiveM not running): FiveM's «Extended Texture Budget» for the graphics card
+/// (texbudget.rs). Off in «Настройки» or by `texBudget.preset: false` — not touched. Some: raised just now (the window
+/// says so). Everything goes to fivem-search.log; an error only there, FiveM starts as before.
+fn sync_tex_budget(app: &AppHandle) -> Option<BudgetRaised> {
+    let title = "«Играть»: бюджет текстур FiveM (fivem.cfg)";
+    let log = search_log_path(app);
+    let player_off = settings_path(app).map(|p| nick::load(&p).tex_budget_off).unwrap_or(false);
+    let remote = remote_tex_budget().read().ok().and_then(|g| *g);
+    if player_off || !preset_on(remote, &config().tex_budget) {
+        if let Some(log) = &log {
+            let why = if player_off { "выключено в настройках лаунчера" } else { "выключено: texBudget.preset = false" };
+            fivem::write_log(log, title, &[why.to_string()]);
+        }
+        return None;
+    }
+    let Some(path) = texbudget::cfg_path() else {
+        if let Some(log) = &log {
+            fivem::write_log(log, title, &["нет %APPDATA%: не трогаем".to_string()]);
+        }
+        return None;
+    };
+    let outcome = texbudget::sync(&path, texbudget::vram());
+    if let Some(log) = &log {
+        let mut lines = vec![format!("файл: {}", path.display())];
+        lines.extend(texbudget::log_lines(&outcome));
+        fivem::write_log(log, title, &lines);
+    }
+    outcome
+        .raised()
+        .map(|(scale, vram)| BudgetRaised { percent: texbudget::percent(scale), vram_gb: texbudget::gigabytes(vram) })
+}
+
 /// Starts the real FiveM client and tells it to join our server (running.rs: not a second time).
 /// Errors for the UI: no_address, fivem_missing, fivem_stuck (FiveM processes without a game window), launch_failed,
 /// link_blocked (25.11.2026: the fivem:// link could not be handed to the shell; we never start FiveM.exe with
@@ -840,8 +906,9 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         }
     }
     let mut build = false;
+    let mut budget = None;
     let action = match decision {
-        running::Decision::Starting => return Ok(PlayResult { action: "starting", build }),
+        running::Decision::Starting => return Ok(PlayResult { action: "starting", build, budget: None }),
         running::Decision::Stuck => return Err("fivem_stuck".into()),
         running::Decision::PassLink => "passed",
         running::Decision::Launch => {
@@ -861,6 +928,8 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
             } else if let Target::Direct { host, port } = parse_address(&address) {
                 build = sync_game_build(&app, &exe, &format!("{host}:{port}"));
             }
+            // 0.7.6: FiveM's texture budget for the graphics card, before FiveM reads fivem.cfg (texbudget.rs)
+            budget = sync_tex_budget(&app);
             "launched"
         }
     };
@@ -882,7 +951,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
                 if let Some(log) = search_log_path(&app) {
                     fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
                 }
-                return Ok(PlayResult { action, build });
+                return Ok(PlayResult { action, build, budget });
             }
             Err(why) => {
                 if let Some(log) = search_log_path(&app) {
@@ -899,7 +968,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
         let explorer = std::path::Path::new(&windir).join("explorer.exe");
         if handler_ok && std::process::Command::new(&explorer).arg(&url).spawn().is_ok() {
-            return Ok(PlayResult { action, build });
+            return Ok(PlayResult { action, build, budget });
         }
         // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
         // shell or a web browser»): no fallback to `FiveM.exe "<link>"` any more. That call is exactly what the
@@ -922,7 +991,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     {
         app.opener()
             .open_url(&url, None::<&str>)
-            .map(|_| PlayResult { action, build })
+            .map(|_| PlayResult { action, build, budget })
             .map_err(|_| "launch_failed".to_string())
     }
 }
@@ -2412,11 +2481,24 @@ const TRAY_ID: &str = "coldz";
 #[serde(rename_all = "camelCase")]
 struct Prefs {
     tray: bool,
+    /// 0.7.6: «Бюджет текстур FiveM под видеокарту» (texbudget.rs): on unless the player turned it off.
+    tex_budget: bool,
+}
+
+fn prefs_of(s: &nick::Settings) -> Prefs {
+    Prefs { tray: s.tray, tex_budget: !s.tex_budget_off }
 }
 
 #[tauri::command]
 fn get_prefs(app: AppHandle) -> Prefs {
-    Prefs { tray: settings_path(&app).map(|p| nick::load(&p).tray).unwrap_or(false) }
+    prefs_of(&settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default())
+}
+
+/// 0.7.6: «Бюджет текстур FiveM под видеокарту» in «Настройки»: saved in settings.json, used by the next «Играть».
+#[tauri::command]
+fn set_tex_budget(app: AppHandle, on: bool) -> Prefs {
+    let (saved, _) = update_settings(&app, |s| s.tex_budget_off = !on);
+    prefs_of(&saved)
 }
 
 /// The tray icon with its menu («Открыть», «Выйти» in the window's language); a left click opens the window.
@@ -2462,13 +2544,13 @@ fn show_main(app: &AppHandle) {
 /// «Сворачивать в трей» in «Настройки»: saved in settings.json; the icon appears or goes at once.
 #[tauri::command]
 fn set_tray(app: AppHandle, on: bool, open: String, quit: String) -> Prefs {
-    let _ = update_settings(&app, |s| s.tray = on);
+    let (saved, _) = update_settings(&app, |s| s.tray = on);
     if on {
         let _ = ensure_tray(&app, &open, &quit);
     } else if let Some(t) = app.remove_tray_by_id(TRAY_ID) {
         drop(t);
     }
-    Prefs { tray: on }
+    Prefs { tray: on, ..prefs_of(&saved) }
 }
 
 /// The minimize button and the auto-minimize after «Играть»: to the tray when it is on, else the taskbar.
@@ -2539,6 +2621,7 @@ pub fn run() {
             is_portable,
             get_prefs,
             set_tray,
+            set_tex_budget,
             minimize_window,
             install_update,
             fivem_state,
@@ -2674,6 +2757,13 @@ mod tests {
         apply_feed(&serde_json::json!({ "items": [] }));
         assert_eq!(*remote_preset().read().unwrap(), None);
         assert!(preset_on(*remote_preset().read().unwrap(), &config().game_build));
+        // 0.7.6: texBudget.preset the same way
+        apply_feed(&serde_json::json!({ "items": [], "texBudget": { "preset": false } }));
+        assert_eq!(*remote_tex_budget().read().unwrap(), Some(false));
+        assert!(!preset_on(*remote_tex_budget().read().unwrap(), &config().tex_budget));
+        apply_feed(&serde_json::json!({ "items": [] }));
+        assert_eq!(*remote_tex_budget().read().unwrap(), None);
+        assert!(preset_on(*remote_tex_budget().read().unwrap(), &config().tex_budget));
     }
 
     #[test]
@@ -3266,6 +3356,57 @@ mod tests {
             assert!(!preset_on(preset_of_feed(&feed), &off));
         }
         // apply_feed keeps it: news_address_overrides_built_in (the same globals, one test at a time)
+    }
+
+    // 0.7.6 (texbudget.rs): the remote switch for fivem.cfg (news.json `texBudget.preset`, else launcher.config.json),
+    // the player's switch in «Настройки» (on unless turned off), and what «Играть» tells the window
+    #[test]
+    fn tex_budget_switches() {
+        use serde_json::json;
+        assert!(config().tex_budget.preset);
+        let cfg: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        assert_eq!(cfg["texBudget"], json!({ "preset": true }));
+        assert_eq!(tex_budget_of_feed(&json!({ "texBudget": { "preset": false } })), Some(false));
+        assert_eq!(tex_budget_of_feed(&json!({ "gameBuild": { "preset": false } })), None);
+        for feed in [json!({}), json!({ "texBudget": {} }), json!({ "texBudget": null }), json!({ "texBudget": { "preset": 0 } })] {
+            assert_eq!(tex_budget_of_feed(&feed), None, "{feed}");
+        }
+        // settings.json: on by default (older versions have no key), off only when the player turned it off
+        let s = nick::Settings::default();
+        assert_eq!((prefs_of(&s).tray, prefs_of(&s).tex_budget), (false, true));
+        let off = nick::Settings { tex_budget_off: true, tray: true, ..Default::default() };
+        assert_eq!((prefs_of(&off).tray, prefs_of(&off).tex_budget), (true, false));
+        assert_eq!(serde_json::to_value(prefs_of(&s)).unwrap(), json!({ "tray": false, "texBudget": true }));
+        // the play answer: no budget key when nothing was raised (older windows read only action and build)
+        let quiet = PlayResult { action: "launched", build: false, budget: None };
+        assert_eq!(serde_json::to_value(&quiet).unwrap(), json!({ "action": "launched", "build": false }));
+        let raised = PlayResult { action: "launched", build: true, budget: Some(BudgetRaised { percent: 100, vram_gb: 12 }) };
+        assert_eq!(serde_json::to_value(&raised).unwrap()["budget"], json!({ "percent": 100, "vramGb": 12 }));
+    }
+
+    // 0.7.6: the texts on 4 languages (docs/ПРАВИЛА.md: no long dashes, plain words), the switch in «Настройки», the line
+    // after «Играть» with the numbers from `play`
+    #[test]
+    fn tex_budget_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        for key in ["launched_budget", "pref_texbudget", "pref_texbudget_hint"] {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.trim_start().starts_with(&format!("{key}:"))).collect();
+            assert_eq!(lines.len(), 4, "{key}: ru, en, es, pt-BR");
+            for l in &lines {
+                let low = l.to_lowercase();
+                for bad in ["—", "vpn", "обход"] {
+                    assert!(!low.contains(bad), "{bad} in {l}");
+                }
+                if key == "launched_budget" {
+                    assert!(l.contains("{p}") && l.contains("{g}") && l.contains("Extended Texture Budget"), "{l}");
+                }
+            }
+        }
+        let html = include_str!("../../ui/index.html");
+        assert!(html.contains("id=\"pref-texbudget\"") && html.contains("data-i18n=\"pref_texbudget_hint\""));
+        let app = include_str!("../../ui/app.js");
+        assert!(app.contains("invoke(\"set_tex_budget\""));
+        assert!(app.contains("res.budget") && app.contains("\"launched_budget\""));
     }
 
     #[test]

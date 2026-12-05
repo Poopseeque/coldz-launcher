@@ -86,6 +86,9 @@ pub struct Settings {
     pub tray: bool,
     /// 0.6.0: «Помощь со связью с FiveM» (zapret.rs): «Играть» starts winws first (one Windows prompt).
     pub netfix: bool,
+    /// 0.7.6: «Бюджет текстур FiveM под видеокарту» turned off by the player (texbudget.rs). False (the default, also
+    /// for settings.json of older versions): «Играть» raises FiveM's texture budget for the graphics card.
+    pub tex_budget_off: bool,
 }
 
 pub fn load(path: &Path) -> Settings {
@@ -210,10 +213,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz-nick-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true };
+        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"fivemPath\""));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("\"texBudgetOff\": true"));
+        // 0.7.6: settings.json of 0.7.5 (no texBudgetOff): the texture budget switch is on
+        std::fs::write(&path, r#"{"nick":"Снег","tray":true,"netfix":false}"#).unwrap();
+        assert!(!load(&path).tex_budget_off);
         // settings.json of 0.3.0–0.3.1 (no fivemPath) still loads: the nick and id stay
         std::fs::write(&path, r#"{"nick":"Снег","launcherId":"abc"}"#).unwrap();
         assert_eq!(load(&path), Settings { nick: "Снег".into(), launcher_id: "abc".into(), ..Default::default() });

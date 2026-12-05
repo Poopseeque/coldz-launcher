@@ -244,7 +244,8 @@
     }
     if (showing) {
       box.dataset.state = "message";
-      text.textContent = t(fivemMessage.key, { a: address || "—" }) + (fivemMessage.also ? " " + t(fivemMessage.also) : "");
+      text.textContent = t(fivemMessage.key, { a: address || "—" }) + (fivemMessage.also ? " " + t(fivemMessage.also) : "")
+        + (fivemMessage.extra ? " " + fivemMessage.extra : "");
       actions.hidden = true;
       return;
     }
@@ -441,6 +442,7 @@
   function renderSettings() {
     if ($("settings").hidden) return;
     $("pref-tray").checked = !!prefs.tray;
+    $("pref-texbudget").checked = prefs.texBudget !== false;
     $("pref-netfix").checked = !!netfix.enabled;
     const state = netfix.external ? "netfix_external" : netfix.active ? "netfix_on" : netfix.enabled ? "netfix_waits" : null;
     $("netfix-state").hidden = !state;
@@ -560,9 +562,14 @@
     refreshFivem();
   }
   // 0.5.0: «Сворачивать в трей»; the tray menu speaks the window's language
-  let prefs = { tray: false };
+  let prefs = { tray: false, texBudget: true };
   async function setTray(on) {
     try { prefs = (await invoke("set_tray", { on, open: t("tray_open"), quit: t("tray_quit") })) || prefs; } catch (e) { console.warn("tray:", e); }
+    renderSettings();
+  }
+  // 0.7.6: «Бюджет текстур FiveM под видеокарту» (src-tauri/src/texbudget.rs): the next «Играть» raises it or not
+  async function setTexBudget(on) {
+    try { prefs = (await invoke("set_tex_budget", { on })) || prefs; } catch (e) { console.warn("texture budget:", e); }
     renderSettings();
   }
   function minimizeWindow() {
@@ -600,8 +607,8 @@
 
   // stuck — with the «Close FiveM» button (FiveM processes without a game window, src-tauri/src/running.rs)
   // also — one more line after it (a text key)
-  function showFivemMessage(key, ms, stuck, also) {
-    fivemMessage = { key, until: Date.now() + ms, stuck: !!stuck, also: also || null };
+  function showFivemMessage(key, ms, stuck, also, extra) {
+    fivemMessage = { key, until: Date.now() + ms, stuck: !!stuck, also: also || null, extra: extra || null };
     renderFivem();
     setTimeout(renderFivem, ms + 50);
   }
@@ -955,20 +962,22 @@
     try {
       const res = await invoke("play");
       const action = (res && res.action) || "launched";
+      // 0.7.6: the launcher has just raised FiveM's texture budget for the graphics card: one more sentence, a little longer
+      const budget = res && res.budget ? t("launched_budget", { p: res.budget.percent, g: res.budget.vramGb }) : null;
       if (action === "starting") {
         holdMs = 1500;
         showFivemMessage("fivem_starting", 15000);
       } else if (action === "launched" && res && res.build) {
         // 0.5.4: the game build was just set: FiveM may download the game data first («Continue»). A little longer
         // before the window goes away, so the line can be read.
-        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError);
-        setTimeout(minimizeWindow, via || helped ? 10000 : 8000);
+        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError, budget);
+        setTimeout(minimizeWindow, via || helped || budget ? 10000 : 8000);
       } else {
         // 0.5.7: through the COLDZ server the launcher has to stay open while FiveM runs
         // 0.6.0: the help with the connection too (it stops with the launcher)
         const key = action === "passed" ? "launched_passed" : via ? "launched_via" : helped ? "launched_netfix" : "launched";
-        showFivemMessage(key, via || helped || netfixError ? 60000 : 10000, false, netfixError);
-        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError ? 9000 : 2500);
+        showFivemMessage(key, via || helped || netfixError || budget ? 60000 : 10000, false, netfixError, budget);
+        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError || budget ? 9000 : 2500);
       }
     } catch (err) {
       if (err === "fivem_missing") {
@@ -1195,6 +1204,7 @@
     $("lang").onchange = (e) => { lang = e.target.value; storageSet("lang", lang); applyLang(); if (prefs.tray) setTray(true); };
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
+    $("pref-texbudget").onchange = (e) => setTexBudget(e.target.checked);
     $("pref-netfix").onchange = (e) => setNetfix(e.target.checked);
     $("btn-reset-open").onclick = openReset;
     $("btn-reset-do").onclick = doReset;
@@ -1349,7 +1359,7 @@
       detect_fivem: { installed: q.get("fivem") !== "0" },
       // 0.5.0: &portable=1 — the portable zip (with ?update=1: «download the new version»)
       is_portable: q.get("portable") === "1",
-      get_prefs: { tray: q.get("tray") === "1" },
+      get_prefs: { tray: q.get("tray") === "1", texBudget: q.get("texbudget") !== "0" },
       server_status: q.get("address") === "0"
         ? { online: false, players: 0, maxPlayers: 48, pingMs: null, address: "" }
         : { online: true, players: 12, maxPlayers: 48, pingMs: 34, address: "203.0.113.10:30120", route: null },
@@ -1386,7 +1396,10 @@
         if (run === "stuck") throw "fivem_stuck";
         // 0.5.4: &build=1 — the launcher has just set the game build (the «Continue» line)
         const action = run === "open" ? "passed" : run === "starting" ? "starting" : "launched";
-        return { action, build: action === "launched" && q.get("build") === "1" };
+        // 0.7.6: &budget=max|mid — the launcher has just raised FiveM's texture budget (12 GB card: 100 %, 8 GB: 50 %)
+        const b = action === "launched" ? q.get("budget") : null;
+        const budget = b === "max" ? { percent: 100, vramGb: 12 } : b === "mid" ? { percent: 50, vramGb: 8 } : undefined;
+        return { action, build: action === "launched" && q.get("build") === "1", budget };
       }
       // 0.5.4: ?storage=1 — a game file to download first (progress, «Отменить»); ?storage=fail — the download breaks;
       // ?storage=space — not enough space
@@ -1494,7 +1507,8 @@
       // 0.5.0: ?hint=fixup|low_disk|two_gta|onedrive|slow_disk|crash — the line after a FiveM crash; &card=report —
       // the support report card, &card=settings — the settings card
       // 0.5.0: ?restart=<minutes> — a restart announced (1 = the card on «Играть»)
-      if (cmd === "set_tray") return { tray: !!(args && args.on) };
+      if (cmd === "set_tray") return { tray: !!(args && args.on), texBudget: data.get_prefs.texBudget };
+      if (cmd === "set_tex_budget") { data.get_prefs.texBudget = !!(args && args.on); return { tray: data.get_prefs.tray, texBudget: data.get_prefs.texBudget }; }
       if (cmd === "netfix_status") return { enabled: netfixOn, active: netfixActive, external: q.get("netfix") === "external", ready: false };
       if (cmd === "netfix_set") { netfixOn = !!(args && args.on); if (!netfixOn) netfixActive = false; return { enabled: netfixOn, active: netfixActive, external: false, ready: false }; }
       if (cmd === "netfix_stop") { netfixActive = false; return { enabled: netfixOn, active: false, external: false, ready: true }; }
