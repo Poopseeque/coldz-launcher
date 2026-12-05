@@ -3379,12 +3379,22 @@ mod tests {
             for word in low.split(|c: char| !c.is_alphabetic()) {
                 assert!(!["route", "routes", "relay", "ruta", "rutas", "rota", "rotas"].contains(&word), "{key}: {text}");
             }
-            assert!(!low.contains("маршрут") && !low.contains("релей") && !low.contains("обход"), "{key}: {text}");
+            // 5.12 Александр (прямое слово, docs/ПРАВИЛА.md): одна плитка главной «Обход блокировок / как VPN», только её
+            // два ключа; остальные тексты окна как были
+            let owner_tile = ["card_net", "card_net_d"].contains(key);
+            assert!(!low.contains("маршрут") && !low.contains("релей") && (owner_tile || !low.contains("обход")), "{key}: {text}");
             // VPN: only in the connection card (docs/ПРАВИЛА.md)
             // 0.7.3 (Александр 01.12): и в предупреждении перед помощью со связью: что будет выгружено
-            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy", "conflicts_text", "conflicts_none", "conflicts_note", "conflict_vpn"].contains(key), "{key}: {text}");
+            assert_eq!(low.contains("vpn"), ["via_no_route", "net_proxy", "conflicts_text", "conflicts_none", "conflicts_note", "conflict_vpn", "card_net_d"].contains(key), "{key}: {text}");
             assert!(!low.contains("http"), "{key}: {text}");
         }
+        // the owner's tile (5.12): its two keys only on that tile of the main screen, nowhere else in the window
+        for key in ["card_net", "card_net_d"] {
+            assert_eq!(html.matches(&format!("data-i18n=\"{key}\"")).count(), 1, "{key}");
+            assert!(!app.contains(&format!("\"{key}\"")), "{key}");
+        }
+        let tile = &html[..html.find("data-i18n=\"card_net\"").unwrap()];
+        assert!(tile[tile.rfind("<button").unwrap()..].starts_with("<button class=\"tile t-net\" data-open=\"net\">"), "the tile opens the connection check");
         // the required line of the FiveM license stays
         assert!(html.contains("COLDZ IS NOT APPROVED, SPONSORED, OR ENDORSED BY ROCKSTAR GAMES."));
 
