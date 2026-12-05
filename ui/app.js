@@ -1337,7 +1337,7 @@
       list.append(el("div", "panel__empty", t("news_empty")));
       return;
     }
-    for (const it of items) {
+    items.forEach((it, i) => {
       const card = el("article", "item");
       const meta = el("div", "item__meta");
       if (it.pinned) meta.append(el("span", "item__pin", t("pinned")));
@@ -1345,22 +1345,29 @@
       card.append(meta, el("h3", null, pick(it.title)));
       const body = pick(it.body);
       if (body) card.append(el("p", null, body));
-      if (typeof it.image === "string" && it.image.startsWith("https://")) {
-        const img = el("img");
-        img.src = it.image;
-        img.alt = "";
-        img.loading = "lazy";
-        img.onerror = () => img.remove();
-        card.append(img);
-      }
+      // 0.8.1: every card has a picture: its own (https), or ours by "img" (a name in ui/img), or one of ours in turn
+      const img = el("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.onerror = () => { img.onerror = () => img.remove(); img.src = "img/" + NEWS_PICS[0] + ".webp"; };
+      img.src = newsPic(it, i);
+      card.append(img);
       const url = pick(it.url);
       if (url) {
         const more = el("button", "item__more", t("read_more") + " →");
         more.onclick = () => openExternal(url);
         card.append(more);
+      } else if (body && body.length > 160) {
+        // 0.8.1: no link: «Подробнее» opens the whole text in place
+        const more = el("button", "item__more", t("read_more") + " →");
+        more.onclick = () => {
+          const open = card.classList.toggle("is-open");
+          more.textContent = open ? t("net_details_hide") : t("read_more") + " →";
+        };
+        card.append(more);
       }
       list.append(card);
-    }
+    });
   }
 
   // Rules from news.json "rules": [{ title: {ru, en, ...}, text: {ru, en, ...} }]
@@ -1377,7 +1384,15 @@
     for (const r of rules) {
       const li = el("li");
       const body = el("div");
-      body.append(el("b", null, pick(r.title)), el("span", null, pick(r.text)));
+      const pen = pick(r.pen);
+      if (pen) {
+        // 0.8.1: the punishment as a label next to the name ("pen", "sev": ban | mute | other)
+        const head = el("p", "rules__head");
+        const tag = el("em", "rules__pen", pen);
+        tag.dataset.sev = typeof r.sev === "string" ? r.sev : "";
+        head.append(el("b", null, pick(r.title)), tag);
+        body.append(head, el("span", null, pick(r.text)));
+      } else body.append(el("b", null, pick(r.title)), el("span", null, pick(r.text)));
       li.append(body);
       ol.append(li);
     }
@@ -1416,6 +1431,12 @@
   // 0.8.0: the main news on the right, in turn: the first five of news.json (pinned first, then the newest), its picture or
   // one of ours; a click opens «Новости». The dashes under it pick one.
   const NEWS_PICS = ["c_gate", "n_village", "n_shore", "n_tents", "c_storm"];
+  // the picture of a news item: its own https one, ours by "img" (a plain name of ui/img/*.webp), or ours in turn
+  function newsPic(it, i) {
+    if (typeof it.image === "string" && it.image.startsWith("https://")) return it.image;
+    if (typeof it.img === "string" && /^[a-z0-9_]{1,40}$/.test(it.img)) return "img/" + it.img + ".webp";
+    return "img/" + NEWS_PICS[i % NEWS_PICS.length] + ".webp";
+  }
   const NEWS_ROTATE_MS = 7000;
   let featured = 0;
   let rotateTimer = null;
@@ -1432,7 +1453,7 @@
     if (featured >= items.length) featured = 0;
     const it = items[featured];
     const img = $("ncard-img");
-    const own = typeof it.image === "string" && it.image.startsWith("https://") ? it.image : "img/" + NEWS_PICS[featured % NEWS_PICS.length] + ".webp";
+    const own = newsPic(it, featured);
     if (img.getAttribute("src") !== own) {
       img.onerror = () => { img.onerror = null; img.src = "img/" + NEWS_PICS[0] + ".webp"; };
       img.src = own;

@@ -55,11 +55,18 @@
         "pt-BR": "Jogo limpo"
       },
       "text": {
-        "ru": "Читы, макросы, скрипты, сторонние программы и баги, дающие преимущество, запрещены: бан. Нашли баг: напишите о нём через /report.",
-        "en": "Cheats, macros, scripts, third-party software and any bug that gives an advantage are banned. Found a bug? Report it with /report.",
-        "es": "Trampas, macros, scripts, programas de terceros y cualquier bug que dé ventaja están prohibidos: ban. ¿Encontraste un bug? Avisa con /report.",
-        "pt-BR": "Cheats, macros, scripts, programas de terceiros e qualquer bug que dê vantagem são proibidos: ban. Achou um bug? Avise pelo /report."
-      }
+        "ru": "Читы, макросы, скрипты, сторонние программы и абуз багов запрещены: бан. Нашли баг: /report.",
+        "en": "Cheats, macros, scripts, third-party software and bug abuse are banned. Found a bug? Use /report.",
+        "es": "Trampas, macros, scripts, programas externos y abuso de bugs: ban. ¿Un bug? Avisa con /report.",
+        "pt-BR": "Cheats, macros, scripts, programas externos e abuso de bugs: ban. Achou um bug? Use /report."
+      },
+      "pen": {
+        "ru": "бан",
+        "en": "ban",
+        "es": "ban",
+        "pt-BR": "ban"
+      },
+      "sev": "ban"
     },
     {
       "id": "chat",
@@ -74,7 +81,14 @@
         "en": "Swearing is fine. Insulting or bringing up someone's family is not: a mute for up to a month, then a ban.",
         "es": "Puedes decir palabrotas. Insultar o mencionar a la familia de alguien, no: silencio de hasta un mes y después ban.",
         "pt-BR": "Pode xingar. Ofender ou mencionar a família de alguém, não: mute de até um mês e depois ban."
-      }
+      },
+      "pen": {
+        "ru": "мут до месяца, дальше бан",
+        "en": "mute up to a month, then a ban",
+        "es": "silencio hasta un mes, después ban",
+        "pt-BR": "mute de até um mês, depois ban"
+      },
+      "sev": "mute"
     },
     {
       "id": "scam",
@@ -85,11 +99,18 @@
         "pt-BR": "Sem golpes"
       },
       "text": {
-        "ru": "Не выдавайте себя за администрацию, не продавайте игровые вещи за реальные деньги и не обманывайте игроков на деньги: бан.",
+        "ru": "Не выдавайте себя за администрацию, не продавайте вещи за реальные деньги, не обманывайте на деньги: бан.",
         "en": "Don't pose as an admin, sell in-game items for real money or scam players for money: ban.",
-        "es": "No te hagas pasar por administrador, no vendas objetos del juego por dinero real ni estafes a otros jugadores: ban.",
-        "pt-BR": "Não se passe por administrador, não venda itens do jogo por dinheiro real nem aplique golpes em outros jogadores: ban."
-      }
+        "es": "No te hagas pasar por administrador, no vendas objetos por dinero real ni estafes por dinero: ban.",
+        "pt-BR": "Não se passe por administrador, não venda itens por dinheiro real nem aplique golpes por dinheiro: ban."
+      },
+      "pen": {
+        "ru": "бан",
+        "en": "ban",
+        "es": "ban",
+        "pt-BR": "ban"
+      },
+      "sev": "ban"
     },
     {
       "id": "dupe",
@@ -104,7 +125,14 @@
         "en": "Duplicating items through bugs (duping) is banned. Found such a bug? Report it with /report.",
         "es": "Duplicar objetos con bugs está prohibido: ban. ¿Encontraste un bug así? Avisa con /report.",
         "pt-BR": "Duplicar itens com bugs é proibido: ban. Achou um bug assim? Avise pelo /report."
-      }
+      },
+      "pen": {
+        "ru": "бан",
+        "en": "ban",
+        "es": "ban",
+        "pt-BR": "ban"
+      },
+      "sev": "ban"
     },
     {
       "id": "cheaters",
@@ -119,7 +147,14 @@
         "en": "Play in a group with a cheater and the whole group gets punished.",
         "es": "Si juegas en grupo con un tramposo, se castiga a todo el grupo.",
         "pt-BR": "Jogou em grupo com um cheater: o grupo todo é punido."
-      }
+      },
+      "pen": {
+        "ru": "наказание всей группе",
+        "en": "the whole group is punished",
+        "es": "se castiga a todo el grupo",
+        "pt-BR": "o grupo todo é punido"
+      },
+      "sev": "ban"
     },
     {
       "id": "assets",
@@ -130,11 +165,62 @@
         "pt-BR": "Arquivos do servidor"
       },
       "text": {
-        "ru": "Вытаскивать модели и файлы сервера запрещено.",
-        "en": "Extracting the server's models and files is forbidden.",
-        "es": "Está prohibido extraer los modelos y archivos del servidor.",
-        "pt-BR": "É proibido extrair os modelos e arquivos do servidor."
-      }
+        "ru": "Вытаскивать модели и файлы сервера запрещено: бан навсегда.",
+        "en": "Extracting the server's models and files is forbidden: permanent ban.",
+        "es": "Está prohibido extraer los modelos y archivos del servidor: ban permanente.",
+        "pt-BR": "É proibido extrair os modelos e arquivos do servidor: ban permanente."
+      },
+      "pen": {
+        "ru": "бан навсегда",
+        "en": "permanent ban",
+        "es": "ban permanente",
+        "pt-BR": "ban permanente"
+      },
+      "sev": "ban"
+    },
+    {
+      "id": "streamers",
+      "title": {
+        "ru": "Стримеры",
+        "en": "Streamers",
+        "es": "Streamers",
+        "pt-BR": "Streamers"
+      },
+      "text": {
+        "ru": "При «Стримере» или «Медиа» в игре нельзя оскорблений, за которые банят стримы: мут на месяц.",
+        "en": "With a «Streamer» or «Media» player online, no slurs that get streams banned: a one-month mute.",
+        "es": "Con un «Streamer» o «Media» en línea, nada de insultos que banean directos: silencio de un mes.",
+        "pt-BR": "Com um «Streamer» ou «Mídia» online, nada de ofensas que dão ban em live: mute de um mês."
+      },
+      "pen": {
+        "ru": "мут на месяц",
+        "en": "one-month mute",
+        "es": "silencio de un mes",
+        "pt-BR": "mute de um mês"
+      },
+      "sev": "mute"
+    },
+    {
+      "id": "snipe",
+      "title": {
+        "ru": "Стрим-снайпинг",
+        "en": "Stream sniping",
+        "es": "Stream sniping",
+        "pt-BR": "Stream sniping"
+      },
+      "text": {
+        "ru": "Нельзя смотреть стрим игрока, чтобы найти или убить его и его команду: на усмотрение администрации.",
+        "en": "Don't watch someone's stream to find or kill them or their team: penalty at the admins' discretion.",
+        "es": "No mires el directo de alguien para encontrarlo o matarlo a él o a su equipo: a criterio de la administración.",
+        "pt-BR": "Não assista à live de alguém para achar ou matar ele ou o time: a critério da administração."
+      },
+      "pen": {
+        "ru": "на усмотрение администрации",
+        "en": "at the admins' discretion",
+        "es": "a criterio de la administración",
+        "pt-BR": "a critério da administração"
+      },
+      "sev": "off"
     }
   ],
   "items": [
@@ -895,5 +981,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-05T19:40:27Z"
+  "signedAt": "2026-12-05T19:48:45Z"
 }

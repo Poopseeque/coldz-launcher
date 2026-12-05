@@ -3,6 +3,16 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.8.1 (5.12.2026)
+
+- У каждой новости своя картинка, как в макете; длинную новость «Подробнее» открывает целиком. Правила с меткой наказания (бан, мут) и все 8 правил сервера.
+- EN: Every news item has a picture again, and "Read more" opens a long one in full. Rules show their punishment (ban, mute), all 8 server rules.
+- ES: Cada noticia vuelve a tener imagen, y «Leer más» abre una larga entera. Las reglas muestran su castigo (ban, mute), las 8 reglas del servidor.
+- PT-BR: Cada notícia volta a ter imagem, e «Ler mais» abre uma longa inteira. As regras mostram a punição (ban, mute), as 8 regras do servidor.
+- `ui/app.js`: `newsPic()` (своя `image` https, наша по `img` из `ui/img`, иначе по кругу `NEWS_PICS`) и для карточек вкладки
+  «Новости», и для главной новости; `renderRules` показывает `pen`/`sev` (`.rules__pen`). `news.json`: 8 правил с `pen`/`sev`
+  (тексты экрана загрузки сервера), 0.8.0 их показывает без меток.
+
 ## 0.8.0 (5.12.2026)
 
 - Новый вид лаунчера: вкладки «Помощь» и «Поддержка», погода и ближайшее событие сервера, главная новость справа. В настройках графика при входе («Картошка», «Средне», «Хорошо» или «Не трогать») и бюджет текстур, проверка компьютера и «Починить текстуры».
