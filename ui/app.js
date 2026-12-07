@@ -1183,7 +1183,17 @@
     if (on && !active) {
       signinNote = await connectVia();
     } else if (!on && active) {
-      await turnViaOff();
+      // not turnViaOff: that one waits for a check that is running; the box is the player's word, now
+      viaStopping = now.quietOff ? "via_stopping" : "via_stopping_ask";
+      renderSettings();
+      try {
+        await invoke("signin_disable");
+        if (net.report && net.report.signin) net.report.signin.active = false;
+      } catch {
+        signinNote = "via_off_failed";
+      }
+      viaStopping = null;
+      runNetCheck();
     }
     renderSettings();
     renderFivem();
@@ -1241,7 +1251,7 @@
       .catch((e) => { console.warn("net check:", e); return null; })
       .then((r) => { net.report = r || null; net.at = Date.now(); return net.report; })
       // 0.3.5: the check also chose the route (main server or reserve route): status, address and the route line
-      .finally(() => { net.running = null; renderNet(); renderFivem(); refreshStatus(); });
+      .finally(() => { net.running = null; renderNet(); renderFivem(); renderSettings(); refreshStatus(); });
     renderNet();
     renderFivem();
     return net.running;
