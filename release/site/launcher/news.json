@@ -36,7 +36,17 @@
           "patches.rockstargames.com",
           "s.rsg.sc",
           "prod.p01ewr.pod.rockstargames.com",
-          "prod.p02sjc.pod.rockstargames.com",
+          "prod.p02sjc.pod.rockstargames.com"
+        ]
+      },
+      {
+        "id": "cfx",
+        "check": [
+          "https://lambda.fivem.net/",
+          "https://policy-live.fivem.net/",
+          "https://runtime.fivem.net/doc/natives.json"
+        ],
+        "hosts": [
           "lambda.fivem.net",
           "policy-live.fivem.net",
           "runtime.fivem.net",
@@ -1051,5 +1061,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-07T22:59:15Z"
+  "signedAt": "2026-12-07T23:05:30Z"
 }
