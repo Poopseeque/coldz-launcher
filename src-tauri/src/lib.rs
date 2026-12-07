@@ -34,6 +34,7 @@ mod fivem;
 mod gamebuild;
 mod gfx;
 mod hosts;
+mod localcode;
 mod netcheck;
 mod nick;
 mod pccheck;
@@ -3035,6 +3036,10 @@ pub fn run() {
                 tauri::async_runtime::spawn(anticheat::run(http(), anticheat_base, move || {
                     settings_path(&ids).map(|p| nick::load(&p).launcher_id).unwrap_or_default()
                 }));
+                // 0.9.0 (localcode.rs, README 7у): the session code for z_guard on 127.0.0.1 (binding behind a relay)
+                if localcode::start(anticheat::session_code).is_none() {
+                    eprintln!("localcode: ports {:?} taken", localcode::PORTS);
+                }
             }
             // 0.5.0: the saved size and place (or one that fits a small screen), then the window shows
             restore_window(app.handle());

@@ -22,6 +22,10 @@
 //! finding as a line of the «Античит» tab with a signal to the team. No kicks and no bans from these: a client cannot be
 //! trusted, and an honest PC must never lose the game because of a guess here. The same session is the player's
 //! «launcher is open» when the server requires the launcher (off by default).
+//!
+//! 7.12 (0.9.0): every answer also carries `code`, a one-time session code (24 hex). The launcher keeps it for z_guard in
+//! the game, which reads it from 127.0.0.1 (localcode.rs) and sends it to the server: behind a relay everyone has the
+//! relay's IP, the code says whose launcher this is. The code goes when the session goes.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -794,10 +798,29 @@ fn interval_of(v: &serde_json::Value) -> Option<Duration> {
     v.get("interval").and_then(|x| x.as_u64()).map(|s| Duration::from_secs(s.clamp(20, 600)))
 }
 
-/// What every answer may carry: `require` and a newer list.
+/// The session code from an answer: 24 hex characters, anything else is not taken.
+fn code_of(v: &serde_json::Value) -> Option<String> {
+    v.get("code").and_then(|x| x.as_str()).filter(|c| c.len() == 24 && c.bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_lowercase)
+}
+
+fn set_code(code: Option<String>) {
+    if let Ok(mut g) = state().code.lock() {
+        *g = code;
+    }
+}
+
+/// The current one-time session code for z_guard (localcode.rs), None without a session.
+pub fn session_code() -> Option<String> {
+    state().code.lock().ok().and_then(|g| g.clone())
+}
+
+/// What every answer may carry: `require`, the session code and a newer list.
 fn take_answer(v: &serde_json::Value) {
     if let Some(r) = v.get("require").and_then(|x| x.as_bool()) {
         state().require.store(r, Ordering::Relaxed);
+    }
+    if let Some(c) = code_of(v) {
+        set_code(Some(c));
     }
     if let Some(l) = v.get("list") {
         offer_list(l);
@@ -870,6 +893,7 @@ pub async fn report(client: &reqwest::Client, s: &mut Session, bye: bool, game: 
 struct State {
     session: tokio::sync::Mutex<Option<Session>>,
     require: AtomicBool,
+    code: Mutex<Option<String>>,
     played: Mutex<Option<Instant>>,
     pause_until: Mutex<Option<Instant>>,
     list: RwLock<List>,
@@ -882,6 +906,7 @@ fn state() -> &'static State {
     STATE.get_or_init(|| State {
         session: tokio::sync::Mutex::new(None),
         require: AtomicBool::new(false),
+        code: Mutex::new(None),
         played: Mutex::new(None),
         pause_until: Mutex::new(None),
         list: RwLock::new(List::built_in()),
@@ -985,6 +1010,7 @@ where
                 if s.saw_game {
                     let _ = report(&client, &mut s, true, false, &[]).await;
                 }
+                set_code(None);
             }
             continue;
         }
@@ -1019,9 +1045,13 @@ where
         let findings = tokio::task::spawn_blocking(move || scan(&list, &procs, game_pid)).await.unwrap_or_default();
         match report(&client, s, false, game, &findings).await {
             Outcome::Ok | Outcome::Retry => {}
-            Outcome::Renew => *guard = None,
+            Outcome::Renew => {
+                *guard = None;
+                set_code(None);
+            }
             Outcome::Pause(d) => {
                 *guard = None;
+                set_code(None);
                 pause(d);
             }
         }
@@ -1035,6 +1065,16 @@ mod tests {
     // The same example as tests/z_anticheat/launcher_0212_spec.lua on the server (hmac.hmac(key, p)).
     const KEY: &str = "5f2b1d0c9e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c";
     const P: &str = r#"{"t":"0123456789abcdef0123456789abcdef.1796000000.00112233445566778899aabbccddeeff","n":1,"st":"run","game":true,"list":1,"f":[{"k":"tool","id":"cheatengine","name":"Cheat Engine","d":"cheatengine-x86_64.exe"}]}"#;
+
+    #[test]
+    fn the_session_code_from_an_answer() {
+        let ok = serde_json::json!({ "code": "0123456789ABCDEF01234567" });
+        assert_eq!(code_of(&ok).as_deref(), Some("0123456789abcdef01234567"));
+        for bad in [serde_json::json!({ "code": "short" }), serde_json::json!({ "code": "zz23456789abcdef01234567" }),
+            serde_json::json!({ "code": 5 }), serde_json::json!({})] {
+            assert_eq!(code_of(&bad), None);
+        }
+    }
 
     #[test]
     fn same_signature_as_the_server() {

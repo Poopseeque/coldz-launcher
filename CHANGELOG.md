@@ -11,6 +11,12 @@
 - PT-BR: Anticheat do launcher: enquanto você joga, o launcher verifica o PC uma vez por minuto em busca de programas de trapaça pela lista do servidor COLDZ e informa ao servidor só o que encontrar.
 - Античит (ветка `feat/launcher-anticheat` 2.12, Александр 1.12) перенесён в окно 0.8 руками: `anticheat.rs`,
   `anticheat/list.json`, `keep_open` у «Играть», сеанс после ника, `launched_keep`, `ac_note`. README 7т.
+- Сервер узнаёт, что лаунчер твой, и когда ты играешь через запасной сервер.
+- EN: The server can tell the launcher is yours even when you play through a backup server.
+- ES: El servidor reconoce que el lanzador es tuyo incluso cuando juegas a través de un servidor de respaldo.
+- PT-BR: O servidor reconhece que o launcher é seu mesmo quando você joga por um servidor reserva.
+- Код сеанса для привязки не по IP: `localcode.rs` (127.0.0.1:41730-41732, `/coldz/session`), `code` в ответах
+  античита. README 7у. «Требовать лаунчер» подготовлен, не включён.
 - В 0.9.0 входит и 0.8.2 (не выходила): нет строки «FiveM недавно вылетал».
 
 ## 0.8.2 (не выпущено, входит в 0.9.0)
