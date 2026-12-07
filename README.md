@@ -1447,6 +1447,39 @@ Windows cp1251).
 `<папка>\FiveM\FiveM.app\CitizenFX.ini`. Предпросмотр окна: `?card=settings&gta=none|missing|nofivem`, `&gtaerr=<код>`.
 Тесты: `gamebuild` `gta_folder_*`, `support` `reads_fivem_ini_and_rockstar_log`, `lib` `gta_folder_in_the_window`.
 
+## 7э. Всегда входить через сервер COLDZ, релей 92.118.11.80, помощь со связью без FiveM (с версии 0.9.2)
+
+**Зачем (7.12, игрок из Москвы, сеть пропускает только часть адресов).** До игрового сервера 92.118.11.28 он доходит
+напрямую, проверки входа напрямую проходят (lambda 200, scui 403, prod.ros 404, план `go`), а GTA без VPN закрывается
+через ~3 минуты («Early-exit trap», Rockstar «Went Offline»). С «Помощью со связью» вход Cfx.re у него ломался весь
+(«tls, 0 байт»). Варшава и Алматы за такой сетью не видны.
+
+**Что сделано.**
+- Релей входа 92.118.11.80 (сеть игрового сервера): `8443` TLS с отпечатком, как Варшава и Алматы (relay/tunnel), первым в
+  `news.json` и во вшитом списке; `8442` без внешнего TLS (`tunnel.rs Relay::Raw`: `sha256` пустой, ключ обязателен), только
+  во вшитом списке и в `news.json` с выпуска 0.9.2 (лаунчеры до 0.9.2 такую строку отбрасывают сами), последним. Разрешённые
+  имена на нём: `*.rockstargames.com`, `*.rsg.sc`, `*.take2games.com`, `*.fivem.net`, `*.cfx.re`, `*.cfx-services.net`,
+  `cfx-content.akamaized.net`, `gamedownloads-rockstargames-com.akamaized.net`; 128 соединений на IP.
+- Имена входа: 39 (23 Rockstar, 16 Cfx.re), две группы в `news.json` снова (`rockstar` проверяется по scui, rgl-prod.ros,
+  prod.ros; `cfx` по lambda, policy-live, natives.json). Откуда: строки `Launcher.exe`, `socialclub.dll`, `legitimacy.dll`,
+  `citizen/ui.zip` установленных Rockstar Launcher и FiveM, журналы `launcher.log`, DNS (неразрешимые `rsg.sc`, `cdn.sc`,
+  `cnl-hb-live` убраны). `s.rsg.sc` и `gamedownloads…akamaized` релеи Варшавы и Алматы не пропускают: через них эти два имени
+  не пойдут (92.118.11.80 первый). Предел имён в 0.9.2: 64; лаунчеры до 0.9.2 берут первые 40, поэтому в `news.json` не
+  больше 40 (тест `news_signin_is_taken_whole`).
+- «Настройки» → «Связь»: галочка «Всегда входить через сервер COLDZ» (`settings.json signinAlways`). Поставили: вход
+  через сервер включается сразу (одно окно Windows), «Играть» включает его и при плане `go`; сняли: выключается сразу.
+  Ошибка «Играть» не останавливает (строка под ним). Тексты без слов «обход», VPN и названия Rockstar (`docs/ПРАВИЛА.md`).
+- «Помощь со связью» (`zapret.rs FIVEM_EXCLUDE`): имена Cfx.re и Rockstar winws не трогает (`list-exclude.txt`), в окне
+  «Помощь со связью: Discord, Telegram». «Играть» больше не включает её сам для FiveM (0.6.1-0.9.1). Если у игрока
+  работает своя программа того же рода (zapret, GoodbyeDPI, ByeDPI, WinDivert), «Играть» до проверки показывает окно
+  «Эти программы мешают входу FiveM…» с кнопкой выключить их (и включить нашу для Discord и Telegram); «Не сейчас»: дальше
+  как есть.
+
+**Проверено 7-8.12 на этом ПК** (не РФ): `real_tunnel` через 8443 и 8442 (scui 403, rgl-prod.ros 404, lambda 200, объём
+66 КБ); пересылка лаунчера (`real_forward`, 127.77.0.1) + `curl --connect-to` с проверкой настоящего сертификата: prod.ros,
+scui, rgl-prod.ros, lambda, policy-live, prs-rgl-prod.ros, s.rsg.sc: ответы те же, что напрямую. Предпросмотр:
+`?card=settings`, `?always=1`.
+
 ## Как устроено
 
 ```
