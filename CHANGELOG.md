@@ -3,7 +3,7 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.9.1 (не выпущено)
+## 0.9.1 (7.12.2026)
 
 - Кнопка «Сменить папку GTA» в «Настройках»: у кого две GTA 5, выбирает, какую запускает FiveM; бюджет текстур теперь ставится и видеокартам меньше 8 ГБ.
 - EN: «Change GTA folder» button in «Settings»: with two copies of GTA 5, choose which one FiveM starts; the texture budget is now set for graphics cards under 8 GB too.
