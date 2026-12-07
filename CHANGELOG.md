@@ -40,6 +40,14 @@
 - PT-BR: Assistente do primeiro início: verifica GTA 5, FiveM e a conexão e leva a «Jogar»; dá para abrir de novo em Configurações.
 - Мастер: `wizard_info`, `wizard_done`, `wizardDone` в settings.json; README 7ш.
 - В 0.9.0 входит и 0.8.2 (не выходила): нет строки «FiveM недавно вылетал».
+- Лаунчер больше не закрывается сам, когда его журнал вырастает за 256 КБ, и не падает на редких буквах в отчёте для поддержки.
+- EN: The launcher no longer closes by itself when its log grows over 256 KB, and no longer crashes on rare letters in the support report.
+- ES: El lanzador ya no se cierra solo cuando su registro supera 256 KB, ni falla con letras raras en el informe para soporte.
+- PT-BR: O launcher não fecha mais sozinho quando o registro passa de 256 KB, nem falha com letras raras no relatório para o suporte.
+- Исправления 20.11 из ветки `feat/launcher-0-5-6-crashreport` (0.5.5 и 0.5.6 не вышли, ветка не слита, в 0.5.7-0.8.1
+  их нет): `fivem.rs newer_half` (обрезка журнала по границе буквы: разрез внутри русской буквы давал панику, с
+  `panic = "abort"` лаунчер закрывался на каждой строке журнала), `support.rs same_layout` («ẞ», «İ»). Нашлось при
+  разборе запуска 0.5.x (README 7щ).
 
 ## 0.8.2 (не выпущено, входит в 0.9.0)
 
