@@ -604,6 +604,12 @@
     const state = netfix.external ? "netfix_external" : netfix.active ? "netfix_on" : netfix.enabled ? "netfix_waits" : null;
     $("netfix-state").hidden = !state;
     if (state) $("netfix-state").textContent = t(state);
+    // 0.9.2: «Всегда входить через сервер COLDZ»: what it is doing now, or what went wrong at the last try
+    $("pref-signin").checked = !!prefs.signinAlways;
+    const via = viaStep === "connect" ? "via_button" : viaStep === "prompt" ? "via_prompt" : viaStopping || signinNote
+      || (signinActive() ? "signin_always_on" : prefs.signinAlways ? "signin_always_waits" : null);
+    $("signin-state").hidden = !via;
+    if (via) $("signin-state").textContent = t(via);
   }
 
   // ------------------------------------------------------------ 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs)
@@ -611,9 +617,8 @@
   // the launcher closes. A failure never stops «Играть»: FiveM starts as usual and the line says what happened.
   let netfix = { enabled: false, active: false, external: false, ready: false };
   let netfixStep = null;   // null | "download" | "prompt" (src-tauri/src/lib.rs `netfix-step`)
-  // 0.6.1: the plans of the check that «Играть» first tries to fix with it, by itself; once per launcher run
-  const NETFIX_TRIES = ["via", "noroute", "cfx", "via_bad"];
-  let netfixTried = false;
+  // 0.9.2: «Играть» no longer tries it by itself for FiveM (0.6.1-0.9.1 did, for the plans via/noroute/cfx/via_bad): it does
+  // not touch the FiveM sign-in any more (src-tauri/src/zapret.rs FIVEM_EXCLUDE), the COLDZ server carries that.
   const NETFIX_ERRORS = { network: "netfix_network", bad: "netfix_bad", disk: "netfix_disk", cancelled: "netfix_cancelled", driver: "netfix_driver", declined: "netfix_declined" };
   function onNetfixStep(step) {
     netfixStep = ["download", "prompt"].includes(step) ? step : null;
@@ -720,7 +725,7 @@
     refreshFivem();
   }
   // 0.5.0: «Сворачивать в трей»; the tray menu speaks the window's language
-  let prefs = { tray: false, texBudget: true, texBudgetMode: "auto", texBudgetLevel: 0, gfxPreset: "" };
+  let prefs = { tray: false, texBudget: true, texBudgetMode: "auto", texBudgetLevel: 0, gfxPreset: "", signinAlways: false };
   async function setTray(on) {
     try { prefs = (await invoke("set_tray", { on, open: t("tray_open"), quit: t("tray_quit") })) || prefs; } catch (e) { console.warn("tray:", e); }
     renderSettings();
@@ -1157,6 +1162,31 @@
   function onSigninStep(step) {
     viaStep = ["connect", "prompt", "cleanup"].includes(step) ? step : null;
     renderFivem();
+    renderSettings();
+  }
+  function signinActive() {
+    return !!(net.report && net.report.signin && net.report.signin.active);
+  }
+
+  // 0.9.2 (Александр 7.12, игрок за сетью, где открыты только некоторые адреса: вход проходит, через пару минут игра
+  // закрывается): «Всегда входить через сервер COLDZ» в «Настройках». Галочка сразу включает вход через сервер (одно
+  // окно Windows, как на «Играть»), снятая сразу выключает; пока стоит, «Играть» включает его и когда вход отвечает
+  // напрямую. Ошибка не мешает «Играть»: строка под галочкой и под «Играть» говорит, что случилось.
+  let signinNote = null;   // the text key of the last failed try from «Настройки», null — none
+  async function setSigninAlways(on) {
+    signinNote = null;
+    try { prefs = (await invoke("set_signin_always", { on })) || prefs; } catch (e) { console.warn("signin always:", e); }
+    renderSettings();
+    const now = await invoke("signin_status").catch(() => null);
+    const active = !!(now && now.active);
+    if (net.report && net.report.signin) net.report.signin.active = active;
+    if (on && !active) {
+      signinNote = await connectVia();
+    } else if (!on && active) {
+      await turnViaOff();
+    }
+    renderSettings();
+    renderFivem();
   }
 
   // The line under «Играть» (0.3.4): only what stops FiveM itself, or (0.5.7) what «Играть» is going to do. The COLDZ server
@@ -1388,6 +1418,17 @@
       netfixError = await startNetfix();
       netfixNow = !netfixError;
     }
+    // 0.9.2) The player's own program of that kind runs (a player 7.12: his own, for Discord, the whole time, and the FiveM
+    // sign-in broke), ours does not: the same card as before ours starts, it names them; «Выключить» turns them off and ours
+    // on (Discord and Telegram go through ours, the FiveM sign-in is left alone); «Не сейчас» leaves them, «Играть» goes on.
+    if (!without && !netfix.active && !netfix.enabled && !netfixDeclined) {
+      const others = (await invoke("netfix_conflicts").catch(() => [])) || [];
+      if (others.some((f) => f.kind === "dpi")) {
+        label.textContent = t("netfix_button");
+        netfixError = await startNetfix();
+        netfixNow = !netfixError;
+      }
+    }
     // 0) Connection to Cfx.re and COLDZ, in parallel with the nick (not repeated when a check that lets «Играть» go on is
     // less than a minute old).
     const fresh = !netfixNow && net.report && !net.running && !netStops(net.report) && Date.now() - net.at < NET_FRESH_MS;
@@ -1414,28 +1455,6 @@
       $("nick").focus();
       return;
     }
-    // 0.6.1) The sign-in or Cfx.re do not answer at the provider: the help with the connection first, by itself (one Windows
-    // prompt, the files once), then the check again. Once per launcher run, not for a FiveM that is open already. It helped
-    // (the check passes): remembered, next «Играть» starts it before the check. The plan got better (Cfx.re answers, only the
-    // sign-in still needs the COLDZ server): it stays on. No better: it goes off again and the old way goes on.
-    if (!without && netRes && NETFIX_TRIES.includes(netRes.plan) && !netfix.active && !netfixTried
-        && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
-      netfixTried = true;
-      label.textContent = t("netfix_button");
-      const before = netRes.plan;
-      const err = await startNetfix();
-      if (err) {
-        netfixError = err;
-      } else {
-        label.textContent = t("net_checking_short");
-        netRes = (await runNetCheck()) || netRes;
-        if (netRes.plan === "go") {
-          if (!netfix.enabled) await setNetfix(true);
-        } else if (netRes.plan === before && !netfix.external) {
-          try { netfix = (await invoke("netfix_stop")) || netfix; } catch { /* it goes with the launcher anyway */ }
-        }
-      }
-    }
     // FiveM would hang or fail, and the launcher cannot help it: say whose problem it is (one button, «Играть без этого»).
     if (netStops(netRes)) {
       sendLaunch("net");
@@ -1455,6 +1474,13 @@
         openNet(true, error);
         return;
       }
+    }
+    // 0.9.2: «Всегда входить через сервер COLDZ»: also when the sign-in answers straight. A failure does not stop «Играть»
+    // (the sign-in answers straight): the line under it says what happened.
+    if (prefs.signinAlways && !signinActive() && !without) {
+      label.textContent = t("via_button");
+      const error = await connectVia();
+      if (error) showFivemMessage(error, 20000);
     }
     const via = !!(net.report && net.report.signin && net.report.signin.active);
     // whether the sign-in really answers through it: for net-check.log, nobody waits for it
@@ -1954,6 +1980,7 @@
     $("lang").onchange = (e) => { lang = e.target.value; storageSet("lang", lang); applyLang(); if (prefs.tray) setTray(true); };
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
+    $("pref-signin").onchange = (e) => setSigninAlways(e.target.checked);
     // 0.8.0: the graphics preset (main screen and «Настройки»), the texture budget, the two cards of «Компьютер и помощь»
     document.querySelectorAll('input[name="preset"], input[name="gfx-preset"]').forEach((r) => { r.onchange = () => { if (r.checked) setGfxPreset(r.value); }; });
     document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.onchange = () => { if (r.checked) setBudgetMode(r.value); }; });
@@ -2158,7 +2185,9 @@
       texBudget: q.get("budget") !== "off" && q.get("texbudget") !== "0",
       texBudgetMode: q.get("budget") === "manual" ? "manual" : q.get("budget") === "off" || q.get("texbudget") === "0" ? "off" : "auto",
       texBudgetLevel: Number(q.get("level") || 0),
-      gfxPreset: ["potato", "medium", "good"].includes(q.get("preset")) ? q.get("preset") : ""
+      gfxPreset: ["potato", "medium", "good"].includes(q.get("preset")) ? q.get("preset") : "",
+      // 0.9.2: ?always=1 — «Всегда входить через сервер COLDZ» стоит
+      signinAlways: q.get("always") === "1"
     };
     let cacheBytes = q.get("cache") === "0" ? 0 : 46176812441;
     // 0.6.0: ?netfix=on (включена в настройках) | run (уже работает) | external | cancel | driver | network; &hold=download|prompt
@@ -2352,6 +2381,7 @@
       // the support report card, &card=settings — the settings card
       // 0.5.0: ?restart=<minutes> — a restart announced (1 = the card on «Играть»)
       if (cmd === "set_tray") { gfxPrefs = { ...gfxPrefs, tray: !!(args && args.on) }; return gfxPrefs; }
+      if (cmd === "set_signin_always") { gfxPrefs = { ...gfxPrefs, signinAlways: !!(args && args.on) }; return gfxPrefs; }
       // 0.8.0: «Графика и FPS» (src-tauri/src/lib.rs gfx_info, set_gfx_preset, set_tex_budget_mode, gfx_restore, pc_check,
       // texfix_scan, texfix_clean)
       if (cmd === "set_gfx_preset") { gfxPrefs = { ...gfxPrefs, gfxPreset: (args && args.preset) || "" }; return gfxPrefs; }

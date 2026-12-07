@@ -24,14 +24,21 @@
           "auth-prod.ros.rockstargames.com",
           "conductor-prod.ros.rockstargames.com",
           "rgl.rockstargames.com",
+          "prs-rgl-prod.ros.rockstargames.com",
+          "gta5-prod.ros.rockstargames.com",
+          "prs-gta5-prod.ros.rockstargames.com",
+          "cs-gta5-prod.ros.rockstargames.com",
           "prod.cloud.rockstargames.com",
-          "gamedownloads.rockstargames.com",
           "scapi.rockstargames.com",
           "overlay.rockstargames.com",
-          "www.rockstargames.com",
-          "cdn.sc.rockstargames.com",
           "graph.rockstargames.com",
-          "rsg.sc"
+          "www.rockstargames.com",
+          "gamedownloads.rockstargames.com",
+          "gamedownloads-rockstargames-com.akamaized.net",
+          "patches.rockstargames.com",
+          "s.rsg.sc",
+          "prod.p01ewr.pod.rockstargames.com",
+          "prod.p02sjc.pod.rockstargames.com"
         ]
       },
       {
@@ -44,15 +51,28 @@
         "hosts": [
           "lambda.fivem.net",
           "policy-live.fivem.net",
-          "cnl-hb-live.fivem.net",
           "runtime.fivem.net",
           "gss.cfx-services.net",
           "frontend.cfx-services.net",
-          "static.cfx.re"
+          "static.cfx.re",
+          "content.cfx.re",
+          "servers-frontend.fivem.net",
+          "cfx-content.akamaized.net",
+          "cfx.re",
+          "forum.cfx.re",
+          "aka.cfx.re",
+          "idms.fivem.net",
+          "servers-live.fivem.net",
+          "changelogs-live.fivem.net",
+          "crash-ingress.fivem.net"
         ]
       }
     ],
     "tunnels": [
+      {
+        "address": "92.118.11.80:8443",
+        "sha256": "c09bac55662b2410742ff5a385de3f6d8d1b03918cc68b9360b7943c7a7eff3a"
+      },
       {
         "address": "177.3.198.34:8443",
         "sha256": "08ad3a40823e785f8aaeb5870a8ef54b4f2961eb4d91e8a54d0bc06bb80c1bec"
@@ -60,6 +80,10 @@
       {
         "address": "46.247.40.34:8443",
         "sha256": "aa1bbb5283c14d9278d5704cfb91ab92a80318d0befe31b2898f3515926ebb85"
+      },
+      {
+        "address": "92.118.11.80:8442",
+        "sha256": ""
       }
     ]
   },

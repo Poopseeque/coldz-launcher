@@ -10,8 +10,12 @@
 //!     тогда под подозрение попал бы весь лаунчер у всех игроков. Архив скачивается, только когда игрок включил «Помощь со
 //!     связью», с официального выпуска (`ZIP_URL`), и принимается, только если SHA-256 архива равен вшитому `ZIP_SHA256`.
 //!     Из архива берутся 8 файлов `bin/` (у каждого свой вшитый SHA-256, `BINS`) и три списка;
-//!   * свои списки: `hosts.txt` (имена Cfx.re и Rockstar, `HOSTS` + `news.json` → `netfix.hosts`) и в исключения IP
-//!     сервера COLDZ, запасных серверов и релеев: игровое соединение winws не трогает никогда;
+//!   * свои списки: `hosts.txt` (`HOSTS` + `news.json` → `netfix.hosts`) и в исключения IP сервера COLDZ, запасных
+//!     серверов и релеев: игровое соединение winws не трогает никогда;
+//!   * 0.9.2 (игрок из Москвы 7.12, его net-check.log): с winws вход Cfx.re ломался весь («tls, 0 байт» у lambda, policy-live,
+//!     gss, frontend, cfx-content), без него всё отвечало. Поэтому имена Cfx.re и Rockstar (`FIVEM_EXCLUDE`) winws больше
+//!     не трогает: они в `list-exclude.txt`, а из `hosts.txt` и `netfix.hosts` убираются. Где вход FiveM режут, его ведёт
+//!     вход через сервер COLDZ (signin.rs, tunnel.rs); помощь со связью остаётся для Discord и Telegram;
 //!   * winws нужен WinDivert, а он работает только с правами администратора. Поэтому, как и вход через сервер COLDZ
 //!     (hosts.rs), лаунчер запускает сам себя ещё раз через запрос Windows: `--coldz-net <папка> --coldz-watch <pid>
 //!     <время запуска> <имя>`. Повышенная копия сама проверяет каждый файл (хеши бинарников, строки списков), копирует
@@ -64,9 +68,9 @@ pub const LISTS: &[(&str, Kind, usize)] = &[
     ("ipset-exclude.txt", Kind::Nets, 64 * 1024),
 ];
 
-/// Имена, соединения с которыми winws чинит по имени (поддомены входят сами). Cfx.re — из рецепта игрока, Rockstar и
-/// akamaized — из README 7г (что FiveM спрашивает при входе).
-pub const HOSTS: &[&str] = &[
+/// 0.9.2: имена входа FiveM (Cfx.re, Rockstar и их файлы на akamaized), которые winws не трогает никогда (`list-exclude.txt`,
+/// поддомены входят сами). До 0.9.2 они стояли в `HOSTS` (рецепт игрока 30.11 и README 7г).
+pub const FIVEM_EXCLUDE: &[&str] = &[
     "cfx.re",
     "fivem.net",
     "cfx-services.net",
@@ -75,6 +79,17 @@ pub const HOSTS: &[&str] = &[
     "rockstargames.com",
     "rsg.sc",
     "gamedownloads-rockstargames-com.akamaized.net",
+    "take2games.com",
+];
+
+/// Имя из `FIVEM_EXCLUDE` или его поддомен.
+pub fn fivem_name(name: &str) -> bool {
+    FIVEM_EXCLUDE.iter().any(|x| name == *x || name.ends_with(&format!(".{x}")))
+}
+
+/// Имена, соединения с которыми winws чинит по имени (поддомены входят сами): Discord и Telegram. 0.9.2: имена Cfx.re и
+/// Rockstar отсюда убраны (`FIVEM_EXCLUDE`).
+pub const HOSTS: &[&str] = &[
     // 0.7.3 (Александр 01.12: свой «запрет» игрока выгружается, Discord должен работать и через наш): домены Discord из
     // lists/list-general.txt выпуска 1.9.8b
     "discord.com",
@@ -301,14 +316,22 @@ pub fn write_lists(dir: &Path, extra_hosts: &[String], our_ips: &[std::net::IpAd
     let mut names: Vec<String> = HOSTS.iter().map(|s| s.to_string()).collect();
     for h in extra_hosts {
         let h = h.trim().to_ascii_lowercase();
-        if valid_name(&h) && !names.contains(&h) && names.len() < 200 {
+        if valid_name(&h) && !fivem_name(&h) && !names.contains(&h) && names.len() < 200 {
             names.push(h);
         }
     }
     let w = |name: &str, text: String| std::fs::write(dir.join(name), text).map_err(|_| PrepareError::Disk);
     w("hosts.txt", names.join("\n") + "\n")?;
     let orig = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.orig"))).map_err(|_| PrepareError::Bad);
-    w("list-exclude.txt", orig("list-exclude.txt")?)?;
+    let mut exclude = orig("list-exclude.txt")?;
+    if !exclude.is_empty() && !exclude.ends_with('\n') {
+        exclude.push('\n');
+    }
+    for name in FIVEM_EXCLUDE {
+        exclude.push_str(name);
+        exclude.push('\n');
+    }
+    w("list-exclude.txt", exclude)?;
     let mut all = orig("ipset-all.txt")?;
     for net in TELEGRAM_NETS {
         all.push_str(net);
@@ -727,9 +750,13 @@ mod tests {
         assert_eq!(prepare_with(&dir, || panic!("no download"), &zsha, &bins), Ok(false));
         // списки: свои имена и IP сервера в исключениях
         let ip: std::net::IpAddr = "92.118.11.28".parse().unwrap();
-        write_lists(&dir, &["extra.example.com".into(), "BAD NAME".into()], &[ip]).unwrap();
+        write_lists(&dir, &["extra.example.com".into(), "BAD NAME".into(), "lambda.fivem.net".into()], &[ip]).unwrap();
         let hosts = std::fs::read_to_string(dir.join("hosts.txt")).unwrap();
-        assert!(hosts.starts_with("cfx.re\n") && hosts.contains("extra.example.com") && !hosts.contains("BAD"));
+        assert!(hosts.starts_with("discord.com\n") && hosts.contains("extra.example.com") && !hosts.contains("BAD"));
+        // 0.9.2: имена входа FiveM winws не трогает: их нет в своём списке, они в исключениях
+        assert!(!hosts.lines().any(fivem_name), "{hosts}");
+        let exclude = std::fs::read_to_string(dir.join("list-exclude.txt")).unwrap();
+        assert!(exclude.starts_with("vk.com\n") && FIVEM_EXCLUDE.iter().all(|x| exclude.lines().any(|l| l == *x)), "{exclude}");
         assert!(std::fs::read_to_string(dir.join("ipset-exclude.txt")).unwrap().ends_with("92.118.11.28\n"));
         // 0.7.5: сети Telegram дописаны к полному ipset
         let all = std::fs::read_to_string(dir.join("ipset-all.txt")).unwrap();
@@ -769,6 +796,8 @@ mod tests {
         assert_eq!(ZIP_SHA256.len(), 64);
         assert!(BINS.iter().all(|(_, s)| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())));
         assert!(HOSTS.iter().all(|h| valid_name(h)));
+        assert!(FIVEM_EXCLUDE.iter().all(|h| valid_name(h)) && !HOSTS.iter().any(|h| fivem_name(h)));
+        assert!(fivem_name("lambda.fivem.net") && fivem_name("cfx.re") && !fivem_name("notcfx.re") && !fivem_name("discord.com"));
         assert!(TELEGRAM_NETS.iter().all(|n| valid_net(n)));
         assert!(HOSTS.contains(&"telegram.org") && HOSTS.contains(&"t.me"));
         assert!(ZIP_URL.starts_with("https://github.com/Flowseal/zapret-discord-youtube/releases/download/1.9.8b/"));

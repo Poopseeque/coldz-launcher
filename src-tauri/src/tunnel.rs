@@ -167,10 +167,65 @@ fn server_name(host: &str) -> Option<ServerName<'static>> {
     ServerName::try_from(host.to_string()).ok()
 }
 
-/// One encrypted connection to the relay, its certificate checked against the pin. Err: no answer in
-/// `CONNECT_TIMEOUT`, or another certificate.
-pub async fn open(tunnel: &Tunnel) -> std::io::Result<TlsStream<TcpStream>> {
-    let pin = parse_sha256(&tunnel.sha256).ok_or_else(|| bad("pin"))?;
+/// 0.9.2: a connection to a relay, either way. `Tls`: the pinned outer TLS (the relay is addressed by IP, no name goes out).
+/// `Raw`: a relay entrance without the outer TLS (`sha256` empty in news.json, «сырой» вход 8442 на 92.118.11.80): the
+/// player's own handshake goes to it as it is and the relay reads the name from it (`ssl_preread`), as inside the TLS one.
+/// The encryption between the player's program and the real host is end to end in both.
+pub enum Relay {
+    Tls(Box<TlsStream<TcpStream>>),
+    Raw(TcpStream),
+}
+
+impl tokio::io::AsyncRead for Relay {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Relay::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_read(cx, buf),
+            Relay::Raw(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl tokio::io::AsyncWrite for Relay {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            Relay::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_write(cx, buf),
+            Relay::Raw(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Relay::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_flush(cx),
+            Relay::Raw(s) => std::pin::Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Relay::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_shutdown(cx),
+            Relay::Raw(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+/// 0.9.2: a relay entrance without the outer TLS (no pin in news.json).
+pub fn is_raw(tunnel: &Tunnel) -> bool {
+    tunnel.sha256.trim().is_empty()
+}
+
+/// One connection to the relay: the encrypted one with its certificate checked against the pin, or (0.9.2, `is_raw`) a
+/// plain TCP one. Err: no answer in `CONNECT_TIMEOUT`, or another certificate.
+pub async fn open(tunnel: &Tunnel) -> std::io::Result<Relay> {
+    let raw = is_raw(tunnel);
+    let pin = if raw { None } else { Some(parse_sha256(&tunnel.sha256).ok_or_else(|| bad("pin"))?) };
     let (host, port) = tunnel.address.rsplit_once(':').ok_or_else(|| bad("address"))?;
     let port: u16 = port.parse().map_err(|_| bad("port"))?;
     let name = server_name(host).ok_or_else(|| bad("name"))?;
@@ -180,8 +235,11 @@ pub async fn open(tunnel: &Tunnel) -> std::io::Result<TlsStream<TcpStream>> {
         // home routers and mobile networks forget a quiet connection after a few minutes
         let keep = socket2::TcpKeepalive::new().with_time(KEEPALIVE).with_interval(KEEPALIVE_EVERY);
         let _ = socket2::SockRef::from(&tcp).set_tcp_keepalive(&keep);
+        let Some(pin) = pin else {
+            return Ok(Relay::Raw(tcp));
+        };
         let connector = TlsConnector::from(client_config(Arc::new(Pinned(pin))));
-        connector.connect(name, tcp).await
+        connector.connect(name, tcp).await.map(|t| Relay::Tls(Box::new(t)))
     };
     tokio::time::timeout(CONNECT_TIMEOUT, connect).await.map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
 }
@@ -282,7 +340,7 @@ impl Forward {
     }
 
     /// 0.5.7: a connection to the relay in use, or to the first other one that answers (it is then the one in use).
-    async fn connect(&self) -> std::io::Result<TlsStream<TcpStream>> {
+    async fn connect(&self) -> std::io::Result<Relay> {
         let first = self.index();
         let mut last = bad("no relay");
         for i in (first..self.tunnels.len()).chain(0..first) {
@@ -779,6 +837,25 @@ pub(crate) mod tests {
         (addr, task)
     }
 
+    /// 0.9.2: a relay entrance without the outer TLS (92.118.11.80:8442): `inner` gets the plain TCP stream at once.
+    pub async fn raw_relay<F, Fut>(inner: F) -> (String, tokio::task::JoinHandle<()>)
+    where
+        F: Fn(TcpStream) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let inner = Arc::new(inner);
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((tcp, _)) = l.accept().await else { break };
+                let inner = inner.clone();
+                tokio::spawn(async move { inner(tcp).await });
+            }
+        });
+        (addr, task)
+    }
+
     /// A ClientHello (TLS 1.2 shape) naming `host`, followed by nothing else.
     pub fn client_hello(host: &str) -> Vec<u8> {
         let name = host.as_bytes();
@@ -1101,9 +1178,36 @@ pub(crate) mod tests {
         });
     }
 
+    /// 0.9.2, by hand: the launcher's forwarder in front of a real relay, for `curl --connect-to` with the real certificate
+    /// check (`COLDZ_TUNNEL`, `COLDZ_TUNNEL_SHA256` (empty: the raw entrance), `COLDZ_FWD` the local address, default
+    /// 127.0.0.1:0, `COLDZ_FWD_SECS` how long it stays, default 60). Prints the address it listens on.
+    #[test]
+    #[ignore]
+    fn real_forward() {
+        let (Ok(address), Ok(sha256)) = (std::env::var("COLDZ_TUNNEL"), std::env::var("COLDZ_TUNNEL_SHA256")) else {
+            eprintln!("COLDZ_TUNNEL and COLDZ_TUNNEL_SHA256 are not set");
+            return;
+        };
+        let local = std::env::var("COLDZ_FWD").unwrap_or_else(|_| "127.0.0.1:0".into());
+        let secs: u64 = std::env::var("COLDZ_FWD_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+        rt().block_on(async {
+            let hosts: Vec<String> = crate::signin::all_hosts(&crate::config().signin);
+            let l = TcpListener::bind(&local).await.unwrap();
+            eprintln!("FORWARD {} -> {address} ({} hosts)", l.local_addr().unwrap(), hosts.len());
+            let fwd = Arc::new(Forward::new(vec![Tunnel { address, sha256 }], hosts));
+            let task = tokio::spawn(serve(l, fwd.clone()));
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+            task.abort();
+            eprintln!("{}", fwd.stats().line(fwd.address()));
+        });
+    }
+
     /// A "real host" behind the mock relay that answers like Cfx.re: the heads with a manifest header, the manifest
     /// of `size` bytes, 403 to anything else.
-    pub async fn cfx_like(acc: tokio_rustls::TlsAcceptor, outer: tokio_rustls::server::TlsStream<TcpStream>, size: usize) {
+    pub async fn cfx_like<IO>(acc: tokio_rustls::TlsAcceptor, outer: IO, size: usize)
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
         let Ok(mut inner) = acc.accept(outer).await else { return };
         let mut buf = vec![0u8; 2048];
         let n = inner.read(&mut buf).await.unwrap_or(0);
@@ -1215,6 +1319,81 @@ pub(crate) mod tests {
             assert_eq!(probe(&wrong, "scui.rockstargames.com").await, Err("relay"));
             let dead = Tunnel { address: "127.0.0.1:1".into(), sha256: "ab".repeat(32) };
             assert_eq!(probe(&dead, "scui.rockstargames.com").await, Err("relay"));
+            relay_task.abort();
+        });
+    }
+    /// 0.9.2: an entrance without a pin is the raw one: the player's own bytes go to it as they are (no outer TLS), only
+    /// for the hosts the launcher redirected; the probe asks the host and reads the volume through it the same way.
+    #[test]
+    fn raw_relay_without_a_pin() {
+        rt().block_on(async {
+            let (addr, relay_task) = raw_relay(|mut tcp| async move {
+                let mut buf = vec![0u8; 4096];
+                while let Ok(n) = tcp.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let up: Vec<u8> = buf[..n].iter().map(|b| b.to_ascii_uppercase()).collect();
+                    if tcp.write_all(&up).await.is_err() {
+                        break;
+                    }
+                }
+            })
+            .await;
+            let tunnel = Tunnel { address: addr.clone(), sha256: String::new() };
+            assert!(is_raw(&tunnel));
+            assert!(matches!(open(&tunnel).await, Ok(Relay::Raw(_))));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let local = listener.local_addr().unwrap();
+            let fwd = Arc::new(Forward::new(vec![tunnel], vec!["prod.ros.rockstargames.com".into()]));
+            let serve_task = tokio::spawn(serve(listener, fwd.clone()));
+            let mut c = TcpStream::connect(local).await.unwrap();
+            let hello = client_hello("prod.ros.rockstargames.com");
+            c.write_all(&hello).await.unwrap();
+            c.write_all(b"ping").await.unwrap();
+            let mut got = vec![0u8; hello.len() + 4];
+            tokio::time::timeout(Duration::from_secs(5), c.read_exact(&mut got)).await.unwrap().unwrap();
+            // nothing was wrapped: the relay saw the handshake byte for byte
+            assert_eq!(&got[..hello.len()], hello.to_ascii_uppercase().as_slice());
+            assert_eq!(&got[hello.len()..], b"PING");
+            drop(c);
+            let mut other = TcpStream::connect(local).await.unwrap();
+            other.write_all(&client_hello("example.com")).await.unwrap();
+            let mut one = [0u8; 1];
+            let n = tokio::time::timeout(Duration::from_secs(5), other.read(&mut one)).await.unwrap().unwrap_or(0);
+            assert_eq!(n, 0);
+            serve_task.abort();
+            relay_task.abort();
+
+            let acc = acceptor();
+            let (addr, t) = raw_relay(move |tcp| cfx_like(acc.clone(), tcp, 70 * 1024)).await;
+            let raw = Tunnel { address: addr, sha256: String::new() };
+            let a = probe_full(&raw, "scui.rockstargames.com").await.unwrap();
+            assert_eq!(a.status, 403);
+            assert!(a.ok(), "{a:?}");
+            t.abort();
+            // a pinned entrance is never taken for a raw one
+            assert!(!is_raw(&Tunnel { address: "127.0.0.1:1".into(), sha256: "ab".repeat(32) }));
+        });
+    }
+
+    /// 0.9.2: a TLS entrance that stops answering is replaced by the raw one next in the list (Forward::connect).
+    #[test]
+    fn raw_entrance_takes_over() {
+        rt().block_on(async {
+            let (addr, relay_task) = raw_relay(|mut tcp| async move {
+                let mut buf = vec![0u8; 4096];
+                if let Ok(n) = tcp.read(&mut buf).await {
+                    let _ = tcp.write_all(&buf[..n]).await;
+                }
+            })
+            .await;
+            let dead = Tunnel { address: "127.0.0.1:1".into(), sha256: hex(&fingerprint(CERT)) };
+            let raw = Tunnel { address: addr.clone(), sha256: String::new() };
+            let fwd = Forward::new(vec![dead, raw], vec![]);
+            assert!(matches!(fwd.connect().await, Ok(Relay::Raw(_))));
+            assert_eq!(fwd.address(), addr);
+            assert_eq!(fwd.stats().switched, 1);
             relay_task.abort();
         });
     }

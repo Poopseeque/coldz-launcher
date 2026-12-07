@@ -3,6 +3,24 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.2 (8.12.2026)
+
+- Если игра закрывается через пару минут после входа: в «Настройках» галочка «Всегда входить через сервер COLDZ». Помощь со связью теперь только для Discord и Telegram и больше не мешает входу FiveM.
+- EN: If the game closes a couple of minutes after you sign in: tick «Always sign in through the COLDZ server» in «Settings». Connection help is now only for Discord and Telegram and no longer gets in the way of the FiveM sign-in.
+- ES: Si el juego se cierra un par de minutos después de iniciar sesión: en «Ajustes» marca «Iniciar sesión siempre por el servidor COLDZ». La ayuda de conexión ahora es solo para Discord y Telegram y ya no estorba el inicio de sesión de FiveM.
+- PT-BR: Se o jogo fecha alguns minutos depois do login: em «Configurações» marque «Sempre fazer login pelo servidor COLDZ». A ajuda de conexão agora é só para Discord e Telegram e não atrapalha mais o login do FiveM.
+- Игрок из Москвы 7.12 (сеть пропускает только часть адресов): напрямую проверки входа проходят, а GTA без VPN закрывается
+  через ~3 минуты. «Всегда входить через сервер COLDZ» (`nick.rs signin_always`, `lib.rs set_signin_always`, `ui/app.js
+  setSigninAlways`): галочка сразу включает вход через сервер COLDZ (одно окно Windows), снятая сразу выключает; пока
+  стоит, «Играть» включает его и при плане `go`. Ошибка «Играть» не останавливает.
+- Вход через сервер COLDZ: релей 92.118.11.80:8443 (сеть игрового сервера) первым во вшитом списке и в `news.json`,
+  39 имён Rockstar и Cfx.re вместо 23; запасной вход без внешнего TLS 92.118.11.80:8442 (`tunnel.rs Relay::Raw`,
+  `sha256` пустой; только вшитый список: лаунчеры до 0.9.2 такую строку отбрасывают). Предел имён 64 (было 40).
+- Помощь со связью (`zapret.rs FIVEM_EXCLUDE`): имена Cfx.re и Rockstar winws не трогает (`list-exclude.txt`): у игрока
+  7.12 с ней вход Cfx.re ломался весь («tls, 0 байт»), без неё отвечал. «Играть» больше не включает её сам для FiveM
+  (0.6.1-0.9.1 включал при планах via/noroute/cfx/via_bad); найдена своя программа того же рода (zapret, GoodbyeDPI,
+  ByeDPI) — на «Играть» окно, которое называет её и предлагает выключить.
+
 ## 0.9.1 (7.12.2026)
 
 - Кнопка «Сменить папку GTA» в «Настройках»: у кого две GTA 5, выбирает, какую запускает FiveM; бюджет текстур теперь ставится и видеокартам меньше 8 ГБ.

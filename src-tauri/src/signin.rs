@@ -37,7 +37,9 @@ use serde::{Deserialize, Serialize};
 pub const BEGIN: &str = "# COLDZ Launcher: begin (резервный маршрут входа FiveM; лаунчер убирает эти строки сам)";
 pub const END: &str = "# COLDZ Launcher: end";
 
-pub const MAX_HOSTS: usize = 40;
+/// 0.9.2: 64 (was 40). A launcher before 0.9.2 takes the first 40 names of news.json, in group order: keep news.json at 40 or
+/// fewer while those are around, or put the names that may be missing there last.
+pub const MAX_HOSTS: usize = 64;
 pub const MAX_TUNNELS: usize = 8;
 pub const MAX_CHECKS: usize = 4;
 
@@ -55,7 +57,9 @@ pub struct Group {
     pub hosts: Vec<String>,
 }
 
-/// One relay entrance: `host:port` of the TLS tunnel and the SHA-256 of its certificate (DER, 64 hex digits).
+/// One relay entrance: `host:port` of the TLS tunnel and the SHA-256 of its certificate (DER, 64 hex digits). 0.9.2: an
+/// empty `sha256` is an entrance without the outer TLS (tunnel.rs `Relay::Raw`); the key must still be there, `""`: a
+/// launcher before 0.9.2 reads the list only when every entry has it, and drops such an entry itself (no pin).
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tunnel {
@@ -132,7 +136,11 @@ pub fn clean(raw: &Setup) -> Setup {
     for t in &raw.tunnels {
         let address = t.address.trim().to_ascii_lowercase();
         let sha256 = t.sha256.trim().to_ascii_lowercase();
-        if valid_tunnel_address(&address) && valid_sha256(&sha256) && !tunnels.iter().any(|x| x.address == address) {
+        // 0.9.2: no pin = the raw entrance (tunnel.rs `is_raw`)
+        if valid_tunnel_address(&address)
+            && (valid_sha256(&sha256) || sha256.is_empty())
+            && !tunnels.iter().any(|x| x.address == address)
+        {
             tunnels.push(Tunnel { address, sha256 });
         }
         if tunnels.len() >= MAX_TUNNELS {
@@ -317,6 +325,21 @@ mod tests {
             ["scui.rockstargames.com", "signin.rockstargames.com", "lambda.fivem.net", "policy-live.fivem.net"]
         );
         assert!(clean(&Setup::default()).groups.is_empty());
+    }
+
+    /// 0.9.2: an entrance without a pin is kept (the raw one, tunnel.rs `is_raw`); a broken pin is still dropped.
+    #[test]
+    fn clean_keeps_the_raw_entrance() {
+        let mut raw = setup();
+        raw.tunnels.push(Tunnel { address: " 92.118.11.80:8442 ".into(), sha256: String::new() });
+        raw.tunnels.push(Tunnel { address: "92.118.11.81:8442".into(), sha256: "raw".into() });
+        let c = clean(&raw);
+        let last = c.tunnels.last().unwrap();
+        assert_eq!((last.address.as_str(), last.sha256.as_str()), ("92.118.11.80:8442", ""));
+        assert!(!c.tunnels.iter().any(|t| t.address.starts_with("92.118.11.81")));
+        // the key must be there: an entry without it does not parse (a launcher before 0.9.2 would drop the whole list)
+        assert!(serde_json::from_str::<Tunnel>(r#"{"address":"1.2.3.4:8442"}"#).is_err());
+        assert!(serde_json::from_str::<Tunnel>(r#"{"address":"1.2.3.4:8442","sha256":""}"#).is_ok());
     }
 
     #[test]

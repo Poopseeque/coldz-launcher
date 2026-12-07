@@ -2003,6 +2003,18 @@ async fn signin_disable(app: AppHandle) -> Result<SigninStatus, String> {
     }
 }
 
+/// 0.9.2: «Всегда входить через сервер COLDZ» in «Настройки». Only saved here: the window turns the route on (`signin_enable`,
+/// one Windows prompt) or off (`signin_disable`) right after, and «Играть» turns it on while the box is ticked.
+#[tauri::command]
+fn set_signin_always(app: AppHandle, on: bool) -> Prefs {
+    let (saved, _) = update_settings(&app, |s| s.signin_always = on);
+    if let Some(log) = net_log_path(&app) {
+        let what = if on { "включено" } else { "выключено" };
+        fivem::write_log(&log, &format!("«Всегда входить через сервер COLDZ» {what} в настройках"), &[]);
+    }
+    Prefs { signin_always: on, ..prefs_of(&saved) }
+}
+
 /// At the launcher's exit, on the main thread: the block must not outlive the forwarder.
 fn signin_cleanup(app: &AppHandle) {
     if sandbox::on() {
@@ -2993,6 +3005,8 @@ struct Prefs {
     tex_budget_level: u32,
     /// 0.8.0: «Графика при входе»: "" («Не трогать») | "potato" | "medium" | "good".
     gfx_preset: &'static str,
+    /// 0.9.2: «Всегда входить через сервер COLDZ» (nick.rs `signin_always`).
+    signin_always: bool,
 }
 
 fn prefs_of(s: &nick::Settings) -> Prefs {
@@ -3003,6 +3017,7 @@ fn prefs_of(s: &nick::Settings) -> Prefs {
         tex_budget_mode: mode.key(),
         tex_budget_level: s.tex_budget_level.min(texbudget::MAX),
         gfx_preset: gfx::Preset::of_key(&s.gfx_preset).map_or("", |p| p.key()),
+        signin_always: s.signin_always,
     }
 }
 
@@ -3309,6 +3324,7 @@ pub fn run() {
             signin_status,
             signin_enable,
             signin_disable,
+            set_signin_always,
             netfix_status,
             netfix_set,
             netfix_start,
@@ -3585,16 +3601,14 @@ mod tests {
         let at = |what: &str| app.find(what).unwrap_or_else(|| panic!("{what}"));
         assert!(at("netfixError = await startNetfix();") < at("const netCheck = without"));
         assert!(at("netfixError = await startNetfix();") < at("await invoke(\"play\")"));
-        // 0.6.1: the sign-in or Cfx.re do not answer: the help first, by itself, then the check again, then the card or the COLDZ server
-        assert!(at("NETFIX_TRIES.includes(netRes.plan)") < at("netRes = (await runNetCheck()) || netRes;"));
-        assert!(at("netRes = (await runNetCheck()) || netRes;") < at("if (netStops(netRes))"));
+        // 0.9.2: «Играть» no longer starts the help for FiveM by itself (it leaves the FiveM sign-in alone, zapret.rs
+        // FIVEM_EXCLUDE); the player's own program of that kind brings the card up before the check
+        assert!(!app.contains("NETFIX_TRIES") && !app.contains("netfixTried"));
+        assert!(at("others.some((f) => f.kind === \"dpi\")") < at("const netCheck = without"));
         // 0.7.5: the card comes before every start of the help (no «do not ask again»), also with nothing to turn off
         assert!(!app.contains("netfixQuiet") && app.contains("conflicts_none") && app.contains("conflicts_go_plain"));
         assert!(at("if (!(await askConflicts(found)))") < at("invoke(\"netfix_start\", { stopOthers"));
         assert!(at("if (netStops(netRes))") < at("const error = await connectVia();"));
-        for plan in ["via", "noroute", "cfx", "via_bad"] {
-            assert!(app.contains(&format!("\"{plan}\"")) && app[at("const NETFIX_TRIES")..].lines().next().unwrap().contains(plan), "{plan}");
-        }
     }
 
     /// 0.9.0 (anticheat.rs, the 2.12 branch on the 0.8 window): the reports go where the nick goes; «keep the launcher
@@ -3846,6 +3860,26 @@ mod tests {
         // the two groups of 0.5.7 stay in the built-in config (Alexander 23.11: news.json gets them back with the release)
         assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
         assert_eq!(signin::clean(&setup), setup, "nothing in the built-in setup is dropped");
+    }
+
+    /// 0.9.2: the sign-in setup of news.json is taken whole (a typo there would silently drop a relay or a host), the
+    /// relay in the network of the game server comes first, the raw entrance only in the built-in list and after the TLS
+    /// ones (a launcher before 0.9.2 drops an entry without a pin, so news.json gets it only with the release).
+    #[test]
+    fn news_signin_is_taken_whole() {
+        let news: serde_json::Value = serde_json::from_str(include_str!("../../news/news.json")).unwrap();
+        let setup: signin::Setup = serde_json::from_value(news["signin"].clone()).unwrap();
+        assert_eq!(signin::clean(&setup), setup, "nothing in news.json signin is dropped");
+        assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
+        assert!(signin::all_hosts(&setup).len() <= 40, "a launcher before 0.9.2 takes only 40 names");
+        assert_eq!(checks_to_ask(&setup, Some(&signin::all_hosts(&setup))).len(), checks_to_ask(&setup, None).len());
+        assert_eq!(setup.tunnels[0].address, "92.118.11.80:8443");
+        let built_in = config().signin.clone();
+        assert_eq!(built_in.tunnels[0].address, "92.118.11.80:8443");
+        let raw: Vec<&str> = built_in.tunnels.iter().filter(|t| t.sha256.is_empty()).map(|t| t.address.as_str()).collect();
+        assert_eq!(raw, ["92.118.11.80:8442"]);
+        assert!(built_in.tunnels.last().unwrap().sha256.is_empty(), "the raw entrance is the last resort");
+        assert_eq!(signin::all_hosts(&built_in), signin::all_hosts(&setup), "the built-in names are those of news.json");
     }
 
     /// 0.5.7: what the elevated copy accepts on its command line (the rest: hosts.rs).
@@ -4205,7 +4239,7 @@ mod tests {
         // 0.8.0: texBudget stays (the 0.7.6 meaning: not «Не трогать»), the mode, the level and the preset ride along
         assert_eq!(
             serde_json::to_value(prefs_of(&s)).unwrap(),
-            json!({ "tray": false, "texBudget": true, "texBudgetMode": "auto", "texBudgetLevel": 0, "gfxPreset": "" })
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "auto", "texBudgetLevel": 0, "gfxPreset": "", "signinAlways": false })
         );
         assert_eq!(prefs_of(&off).tex_budget_mode, "off");
         // the play answer: no budget key when nothing was raised (older windows read only action and build)
@@ -4268,7 +4302,7 @@ mod tests {
         let manual = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "good".into(), ..Default::default() };
         assert_eq!(
             serde_json::to_value(prefs_of(&manual)).unwrap(),
-            json!({ "tray": false, "texBudget": true, "texBudgetMode": "manual", "texBudgetLevel": 14, "gfxPreset": "good" })
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "manual", "texBudgetLevel": 14, "gfxPreset": "good", "signinAlways": false })
         );
         let high = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 99, ..Default::default() };
         assert_eq!(prefs_of(&high).tex_budget_level, texbudget::MAX);
