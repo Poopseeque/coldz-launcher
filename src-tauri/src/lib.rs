@@ -28,6 +28,7 @@
 //!     server cache on request (texfix.rs); a test run that cannot change the PC: `COLDZ_SANDBOX` (sandbox.rs),
 //!   * updates itself through the Tauri updater (signed with our own key).
 
+mod anticheat;
 mod conflicts;
 mod fivem;
 mod gamebuild;
@@ -652,6 +653,10 @@ struct PlayResult {
     /// 0.8.0: the launcher has just set the graphics preset the player picked (gfx.rs): one more line.
     #[serde(skip_serializing_if = "Option::is_none")]
     gfx: Option<GfxApplied>,
+    /// 0.9.0 (anticheat.rs, from the 2.12 branch): the server requires the launcher while playing: the window says to keep
+    /// it open. Only when true (older answers read only action and build).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    keep_open: bool,
 }
 
 /// 0.8.0: the preset written just now («potato» | «medium» | «good») and how many fields changed.
@@ -977,14 +982,14 @@ fn fivem_running_now() -> bool {
 /// started, nothing handed to Windows.
 fn play_dry(app: &AppHandle) -> PlayResult {
     if sandbox::fivem_running() {
-        return PlayResult { action: "passed", build: false, budget: None, gfx: None };
+        return PlayResult { action: "passed", build: false, budget: None, gfx: None, keep_open: false };
     }
     let budget = sync_tex_budget(app);
     let gfx = sync_gfx(app);
     if let Some(log) = search_log_path(app) {
         fivem::write_log(&log, "«Играть» в песочнице (COLDZ_SANDBOX): FiveM не запускаем", &[]);
     }
-    PlayResult { action: "launched", build: false, budget, gfx }
+    PlayResult { action: "launched", build: false, budget, gfx, keep_open: false }
 }
 
 /// Starts the real FiveM client and tells it to join our server (running.rs: not a second time).
@@ -1006,6 +1011,11 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         return Err("fivem_missing".into());
     };
     let decision = running::decide(&running::state_of(&running::processes()), launched_recently());
+    // 0.9.0 (anticheat.rs): FiveM is starting or getting the link: the launcher keeps its session with the server
+    let keep_open = anticheat::required();
+    if decision != running::Decision::Stuck {
+        anticheat::mark_played();
+    }
     // 0.5.4: FiveM runs (open, starting, stuck): CitizenFX.ini is FiveM's now (it writes the file itself), not touched
     if decision != running::Decision::Launch {
         if let Some(log) = search_log_path(&app) {
@@ -1019,7 +1029,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     let mut budget = None;
     let mut gfx = None;
     let action = match decision {
-        running::Decision::Starting => return Ok(PlayResult { action: "starting", build, budget: None, gfx: None }),
+        running::Decision::Starting => return Ok(PlayResult { action: "starting", build, budget: None, gfx: None, keep_open }),
         running::Decision::Stuck => return Err("fivem_stuck".into()),
         running::Decision::PassLink => "passed",
         running::Decision::Launch => {
@@ -1064,7 +1074,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
                 if let Some(log) = search_log_path(&app) {
                     fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
                 }
-                return Ok(PlayResult { action, build, budget, gfx });
+                return Ok(PlayResult { action, build, budget, gfx, keep_open });
             }
             Err(why) => {
                 if let Some(log) = search_log_path(&app) {
@@ -1081,7 +1091,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
         let explorer = std::path::Path::new(&windir).join("explorer.exe");
         if handler_ok && std::process::Command::new(&explorer).arg(&url).spawn().is_ok() {
-            return Ok(PlayResult { action, build, budget, gfx });
+            return Ok(PlayResult { action, build, budget, gfx, keep_open });
         }
         // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
         // shell or a web browser»): no fallback to `FiveM.exe "<link>"` any more. That call is exactly what the
@@ -1104,7 +1114,7 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     {
         app.opener()
             .open_url(&url, None::<&str>)
-            .map(|_| PlayResult { action, build, budget, gfx })
+            .map(|_| PlayResult { action, build, budget, gfx, keep_open })
             .map_err(|_| "launch_failed".to_string())
     }
 }
@@ -2217,7 +2227,25 @@ async fn send_nick(app: AppHandle, nick: String) -> Result<nick::NickResult, Str
     let Some(url) = nick_endpoint(&parse_address(&address)).await else {
         return Ok(nick::NickResult::unreachable(&wanted));
     };
-    Ok(post_nick(&url, &wanted, &saved.launcher_id).await)
+    let res = post_nick(&url, &wanted, &saved.launcher_id).await;
+    // 0.9.0 (anticheat.rs): the server answered: the launcher's session with it right now, before FiveM connects
+    if res.status != "unreachable" {
+        if let Some(base) = anticheat_base_of(&url) {
+            anticheat::played(&http(), &base, &saved.launcher_id).await;
+        }
+    }
+    Ok(res)
+}
+
+/// 0.9.0 (anticheat.rs): the anticheat reports go where the nick goes: `http://<host>:<port>/z_anticheat`.
+fn anticheat_base_of(nick_url: &str) -> Option<String> {
+    nick_url.strip_suffix(nick::ENDPOINT_PATH).map(|b| format!("{b}{}", anticheat::PATH))
+}
+
+/// The same for the route in use now (the supervisor asks before a new session).
+async fn anticheat_base() -> Option<String> {
+    let address = route_address()?;
+    anticheat_base_of(&nick_endpoint(&parse_address(&address)).await?)
 }
 
 /// `POST <url> {"nick", "launcher"}` and what the server said.
@@ -2999,6 +3027,15 @@ pub fn run() {
             // 0.4.0: a sign-in route block left in the hosts file from the last run (signin_resume)
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { signin_resume(handle).await });
+            // 0.9.0 (anticheat.rs): while the game runs, a report to the server once a minute (README 7т); not in the
+            // sandbox (sandbox.rs: a test run tells the server nothing)
+            if !sandbox::on() {
+                anticheat::init(config_dir(app.handle()).map(|d| d.join(anticheat::LIST_FILE)));
+                let ids = app.handle().clone();
+                tauri::async_runtime::spawn(anticheat::run(http(), anticheat_base, move || {
+                    settings_path(&ids).map(|p| nick::load(&p).launcher_id).unwrap_or_default()
+                }));
+            }
             // 0.5.0: the saved size and place (or one that fits a small screen), then the window shows
             restore_window(app.handle());
             Ok(())
@@ -3323,6 +3360,25 @@ mod tests {
         for plan in ["via", "noroute", "cfx", "via_bad"] {
             assert!(app.contains(&format!("\"{plan}\"")) && app[at("const NETFIX_TRIES")..].lines().next().unwrap().contains(plan), "{plan}");
         }
+    }
+
+    /// 0.9.0 (anticheat.rs, the 2.12 branch on the 0.8 window): the reports go where the nick goes; «keep the launcher
+    /// open» and what the anticheat looks at, on 4 languages, no long dashes; the window reads `keepOpen` of «play».
+    #[test]
+    fn anticheat_in_the_window() {
+        assert_eq!(anticheat_base_of(&nick::endpoint("1.2.3.4", 30120)).as_deref(), Some("http://1.2.3.4:30120/z_anticheat"));
+        assert_eq!(anticheat_base_of("http://1.2.3.4:30120/other"), None);
+        let i18n = include_str!("../../ui/i18n.js");
+        for key in ["launched_keep", "ac_note"] {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                assert!(!l.contains('—') && l.contains("COLDZ"), "{l}");
+            }
+        }
+        let app = include_str!("../../ui/app.js");
+        assert!(app.contains("const keep = !!(res && res.keepOpen);") && app.contains("keep ? \"launched_keep\""));
+        assert!(include_str!("../../ui/index.html").contains("data-i18n=\"ac_note\""));
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.
@@ -3858,10 +3914,10 @@ mod tests {
         );
         assert_eq!(prefs_of(&off).tex_budget_mode, "off");
         // the play answer: no budget key when nothing was raised (older windows read only action and build)
-        let quiet = PlayResult { action: "launched", build: false, budget: None, gfx: None };
+        let quiet = PlayResult { action: "launched", build: false, budget: None, gfx: None, keep_open: false };
         assert_eq!(serde_json::to_value(&quiet).unwrap(), json!({ "action": "launched", "build": false }));
         let raised =
-            PlayResult { action: "launched", build: true, budget: Some(BudgetRaised { percent: 100, vram_gb: 12 }), gfx: None };
+            PlayResult { action: "launched", build: true, budget: Some(BudgetRaised { percent: 100, vram_gb: 12 }), gfx: None, keep_open: false };
         assert_eq!(serde_json::to_value(&raised).unwrap()["budget"], json!({ "percent": 100, "vramGb": 12 }));
     }
 
@@ -3926,7 +3982,7 @@ mod tests {
         let off = nick::Settings { tex_budget_mode: "off".into(), tex_budget_off: true, ..Default::default() };
         assert_eq!((prefs_of(&off).tex_budget_mode, prefs_of(&off).tex_budget), ("off", false));
         // the play answer: the preset written just now, its own key (older windows ignore it)
-        let r = PlayResult { action: "launched", build: false, budget: None, gfx: Some(GfxApplied { preset: "potato", changed: 15 }) };
+        let r = PlayResult { action: "launched", build: false, budget: None, gfx: Some(GfxApplied { preset: "potato", changed: 15 }), keep_open: false };
         assert_eq!(
             serde_json::to_value(&r).unwrap(),
             json!({ "action": "launched", "build": false, "gfx": { "preset": "potato", "changed": 15 } })

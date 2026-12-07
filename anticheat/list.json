@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "updated": "2026-12-02",
+  "about": "Что ищет лаунчер COLDZ, пока идёт игра (z_anticheat server/launcher.lua, coldz-launcher src-tauri/src/anticheat.rs). Править здесь, поднять version, zlauncher reload: лаунчеры возьмут новый список со следующим отчётом. exe, dll, service: имя без учёта регистра, * в любом месте: любая часть имени (одна * или пустой шаблон не считаются). title: начало заголовка окна, class: класс окна целиком (окна программ из titleIgnore не смотрим: браузеры, проводник, мессенджеры). sha256: хеш exe запущенной программы. kind: cheat (меню, инжектор, загрузчик) или tool (Cheat Engine, отладчик, драйвер Process Hacker). Имена меню FiveM взяты из открытых упоминаний и с живыми читами не сверены: пополнять по журналу F10.",
+  "scan": {
+    "programs": true,
+    "drivers": true,
+    "modules": true,
+    "debugger": true,
+    "overlays": true,
+    "hashes": true
+  },
+  "programs": [
+    {
+      "id": "cheatengine",
+      "name": "Cheat Engine",
+      "kind": "tool",
+      "exe": ["cheatengine*.exe"],
+      "title": ["Cheat Engine"]
+    },
+    {
+      "id": "x64dbg",
+      "name": "x64dbg",
+      "kind": "tool",
+      "exe": ["x64dbg.exe", "x32dbg.exe", "x96dbg.exe"],
+      "title": ["x64dbg", "x32dbg"]
+    },
+    {
+      "id": "ollydbg",
+      "name": "OllyDbg",
+      "kind": "tool",
+      "exe": ["ollydbg.exe"],
+      "title": ["OllyDbg"]
+    },
+    {
+      "id": "windbg",
+      "name": "WinDbg",
+      "kind": "tool",
+      "exe": ["windbg.exe", "windbgx.exe", "dbgx.shell.exe"]
+    },
+    {
+      "id": "ida",
+      "name": "IDA",
+      "kind": "tool",
+      "exe": ["ida.exe", "ida64.exe", "idaq.exe", "idaq64.exe"]
+    },
+    {
+      "id": "reclass",
+      "name": "ReClass.NET",
+      "kind": "tool",
+      "exe": ["reclass.net.exe", "reclass.exe", "reclass64.exe"],
+      "title": ["ReClass.NET"]
+    },
+    {
+      "id": "extremeinjector",
+      "name": "Extreme Injector",
+      "kind": "cheat",
+      "exe": ["extreme injector*.exe"],
+      "title": ["Extreme Injector"]
+    },
+    {
+      "id": "xenos",
+      "name": "Xenos Injector",
+      "kind": "cheat",
+      "exe": ["xenos.exe", "xenos64.exe"],
+      "title": ["Xenos"]
+    },
+    {
+      "id": "ghinjector",
+      "name": "GH Injector",
+      "kind": "cheat",
+      "exe": ["gh injector*.exe", "ghinjector*.exe"],
+      "title": ["GH Injector"]
+    },
+    {
+      "id": "kdmapper",
+      "name": "kdmapper",
+      "kind": "cheat",
+      "exe": ["kdmapper*.exe"]
+    },
+    {
+      "id": "eulen",
+      "name": "Eulen (меню FiveM)",
+      "kind": "cheat",
+      "exe": ["eulen*.exe"],
+      "title": ["Eulen"]
+    },
+    {
+      "id": "redengine",
+      "name": "redENGINE (меню FiveM)",
+      "kind": "cheat",
+      "exe": ["redengine*.exe"],
+      "title": ["redENGINE"]
+    },
+    {
+      "id": "hammafia",
+      "name": "Hammafia (меню FiveM)",
+      "kind": "cheat",
+      "exe": ["hammafia*.exe"],
+      "title": ["Hammafia"]
+    },
+    {
+      "id": "skript",
+      "name": "Skript.gg (FiveM)",
+      "kind": "cheat",
+      "exe": ["skript.gg*.exe"],
+      "title": ["Skript.gg"]
+    },
+    {
+      "id": "hxsoftware",
+      "name": "HX Software (FiveM)",
+      "kind": "cheat",
+      "title": ["HX Software"]
+    },
+    {
+      "id": "tzproject",
+      "name": "TZ Project (FiveM)",
+      "kind": "cheat",
+      "title": ["TZ Project", "TZX Project"]
+    }
+  ],
+  "drivers": [
+    {
+      "id": "kprocesshacker",
+      "name": "Process Hacker / System Informer (драйвер)",
+      "kind": "tool",
+      "service": ["kprocesshacker*", "ksysteminformer*"]
+    },
+    {
+      "id": "cheatengine_driver",
+      "name": "Cheat Engine (драйвер DBK)",
+      "kind": "tool",
+      "service": ["cedriver*", "dbk64", "dbk32"]
+    }
+  ],
+  "modules": [
+    {
+      "id": "cheatengine_dll",
+      "name": "Cheat Engine в игре (speedhack, отладчик, хуки)",
+      "kind": "tool",
+      "dll": ["speedhack-*.dll", "vehdebug-*.dll", "allochook-*.dll", "luaclient-*.dll", "winhook-*.dll"]
+    },
+    {
+      "id": "scyllahide",
+      "name": "ScyllaHide (прячет отладчик)",
+      "kind": "tool",
+      "dll": ["hooklibraryx64.dll", "hooklibraryx86.dll", "scyllahide*.dll"]
+    }
+  ],
+  "titleIgnore": [
+    "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe", "browser.exe", "yandex*.exe",
+    "iexplore.exe", "explorer.exe", "discord*.exe", "telegram.exe", "whatsapp*.exe", "viber.exe", "notepad.exe",
+    "notepad++.exe", "code.exe", "devenv.exe", "winword.exe", "excel.exe", "obs64.exe", "steamwebhelper.exe",
+    "searchhost.exe", "applicationframehost.exe", "textinputhost.exe", "coldz*.exe"
+  ],
+  "overlayAllow": [
+    "discord*.exe", "steam*.exe", "gameoverlayui*.exe", "nvidia*.exe", "nvcontainer.exe", "nvsphelper64.exe",
+    "radeonsoftware.exe", "amdrsserv.exe", "amdow.exe", "gamebar*.exe", "xboxgamebar*.exe", "obs*.exe", "medal*.exe",
+    "overwolf*.exe", "rtss*.exe", "msiafterburner.exe", "teams.exe", "ms-teams.exe", "zoom.exe", "textinputhost.exe",
+    "shellexperiencehost.exe", "startmenuexperiencehost.exe", "searchhost.exe", "explorer.exe", "lockapp.exe",
+    "screenclippinghost.exe", "snippingtool.exe", "sharex.exe", "lightshot.exe", "fivem*", "coldz*.exe"
+  ],
+  "suspectDirs": [
+    "\\appdata\\local\\temp\\", "\\downloads\\", "\\desktop\\", "\\рабочий стол\\", "\\загрузки\\"
+  ]
+}

@@ -1262,20 +1262,22 @@
       // 0.8.0: the graphics preset the player picked was written just now (src-tauri/src/gfx.rs)
       const gfxLine = res && res.gfx ? t("launched_gfx", { p: presetName(res.gfx.preset) }) : null;
       const extra = [budget, gfxLine].filter(Boolean).join(" ") || null;
+      // 0.9.0 (src-tauri/src/anticheat.rs): the server requires the launcher while playing: it has to stay open
+      const keep = !!(res && res.keepOpen);
       if (action === "starting") {
         holdMs = 1500;
         showFivemMessage("fivem_starting", 15000);
       } else if (action === "launched" && res && res.build) {
         // 0.5.4: the game build was just set: FiveM may download the game data first («Continue»). A little longer
         // before the window goes away, so the line can be read.
-        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : netfixError, extra);
-        setTimeout(minimizeWindow, via || helped || extra ? 10000 : 8000);
+        showFivemMessage("launched_build", 60000, false, via ? "launched_via" : helped ? "launched_netfix" : keep ? "launched_keep" : netfixError, extra);
+        setTimeout(minimizeWindow, via || helped || keep || extra ? 10000 : 8000);
       } else {
         // 0.5.7: through the COLDZ server the launcher has to stay open while FiveM runs
         // 0.6.0: the help with the connection too (it stops with the launcher)
-        const key = action === "passed" ? "launched_passed" : via ? "launched_via" : helped ? "launched_netfix" : "launched";
-        showFivemMessage(key, via || helped || netfixError || extra ? 60000 : 10000, false, netfixError, extra);
-        setTimeout(minimizeWindow, via || helped ? 6000 : netfixError || extra ? 9000 : 2500);
+        const key = action === "passed" ? (keep ? "launched_keep" : "launched_passed") : via ? "launched_via" : helped ? "launched_netfix" : keep ? "launched_keep" : "launched";
+        showFivemMessage(key, via || helped || keep || netfixError || extra ? 60000 : 10000, false, netfixError, extra);
+        setTimeout(minimizeWindow, via || helped || keep ? 6000 : netfixError || extra ? 9000 : 2500);
       }
     } catch (err) {
       if (err === "fivem_missing") {
@@ -1995,7 +1997,8 @@
         const budget = b === "max" ? { percent: 100, vramGb: 12 } : b === "mid" ? { percent: 50, vramGb: 8 } : undefined;
         // 0.8.0: ?preset=potato|medium|good — the preset was just written (one more sentence)
         const gfx = action === "launched" && gfxPrefs.gfxPreset ? { preset: gfxPrefs.gfxPreset, changed: 15 } : undefined;
-        return { action, build: action === "launched" && q.get("build") === "1", budget, gfx };
+        // 0.9.0: &ac=1 — the server requires the launcher («Не закрывайте лаунчер»)
+        return { action, build: action === "launched" && q.get("build") === "1", budget, gfx, keepOpen: q.get("ac") === "1" };
       }
       // 0.5.4: ?storage=1 — a game file to download first (progress, «Отменить»); ?storage=fail — the download breaks;
       // ?storage=space — not enough space

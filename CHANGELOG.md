@@ -3,7 +3,17 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.8.2 (не выпущено)
+## 0.9.0 (не выпущено)
+
+- Античит лаунчера: пока идёт игра, лаунчер раз в минуту проверяет компьютер на программы для читов по списку сервера COLDZ и сообщает серверу только найденное.
+- EN: Launcher anticheat: while you play, the launcher checks the PC for cheat programs once a minute using the COLDZ server's list and tells the server only what it finds.
+- ES: Anticheat del lanzador: mientras juegas, el lanzador revisa el PC una vez por minuto en busca de programas de trampas con la lista del servidor COLDZ y solo informa al servidor de lo encontrado.
+- PT-BR: Anticheat do launcher: enquanto você joga, o launcher verifica o PC uma vez por minuto em busca de programas de trapaça pela lista do servidor COLDZ e informa ao servidor só o que encontrar.
+- Античит (ветка `feat/launcher-anticheat` 2.12, Александр 1.12) перенесён в окно 0.8 руками: `anticheat.rs`,
+  `anticheat/list.json`, `keep_open` у «Играть», сеанс после ника, `launched_keep`, `ac_note`. README 7т.
+- В 0.9.0 входит и 0.8.2 (не выходила): нет строки «FiveM недавно вылетал».
+
+## 0.8.2 (не выпущено, входит в 0.9.0)
 
 - Под «Играть» больше нет строки «FiveM недавно вылетал. Если это повторится, соберите отчёт для поддержки». Отчёт для поддержки по-прежнему в настройках.
 - EN: The line "FiveM crashed recently. If it happens again, make a report for support" under "Play" is gone. The support report is still in the settings.

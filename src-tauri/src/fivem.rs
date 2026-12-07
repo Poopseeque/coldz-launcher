@@ -270,8 +270,9 @@ fn version_strings(exe: &Path) -> Option<(String, String)> {
 /// Does the file's Authenticode signature verify? Without the network: a player on a provider that cuts foreign
 /// services (the very case this launcher exists for) must not wait on a revocation request, so revocation is not
 /// checked and only cached URLs are used.
+/// 0.9.0: also anticheat.rs (a window over the game, a DLL from Downloads: signed or not).
 #[cfg(windows)]
-fn signature_verifies(exe: &Path) -> bool {
+pub(crate) fn signature_verifies(exe: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::WinTrust::{
         WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
