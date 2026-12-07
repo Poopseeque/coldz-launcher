@@ -54,7 +54,15 @@
           "frontend.cfx-services.net",
           "static.cfx.re",
           "content.cfx.re",
-          "servers-frontend.fivem.net"
+          "servers-frontend.fivem.net",
+          "cfx-content.akamaized.net",
+          "cfx.re",
+          "forum.cfx.re",
+          "aka.cfx.re",
+          "idms.fivem.net",
+          "servers-live.fivem.net",
+          "changelogs-live.fivem.net",
+          "crash-ingress.fivem.net"
         ]
       }
     ],
@@ -1061,5 +1069,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-07T23:05:30Z"
+  "signedAt": "2026-12-07T23:18:39Z"
 }
