@@ -19,22 +19,40 @@
           "socialclub.rockstargames.com",
           "rgl-prod.ros.rockstargames.com",
           "prod.ros.rockstargames.com",
+          "auth-prod.ros.rockstargames.com",
           "conductor-prod.ros.rockstargames.com",
           "rgl.rockstargames.com",
+          "prs-rgl-prod.ros.rockstargames.com",
+          "gta5-prod.ros.rockstargames.com",
+          "prs-gta5-prod.ros.rockstargames.com",
+          "cs-gta5-prod.ros.rockstargames.com",
           "prod.cloud.rockstargames.com",
-          "www.rockstargames.com",
-          "cdn.sc.rockstargames.com",
+          "scapi.rockstargames.com",
+          "overlay.rockstargames.com",
           "graph.rockstargames.com",
-          "rsg.sc",
+          "www.rockstargames.com",
+          "gamedownloads.rockstargames.com",
+          "gamedownloads-rockstargames-com.akamaized.net",
+          "patches.rockstargames.com",
+          "s.rsg.sc",
+          "prod.p01ewr.pod.rockstargames.com",
+          "prod.p02sjc.pod.rockstargames.com",
           "lambda.fivem.net",
           "policy-live.fivem.net",
-          "cnl-hb-live.fivem.net",
           "runtime.fivem.net",
-          "gss.cfx-services.net"
+          "gss.cfx-services.net",
+          "frontend.cfx-services.net",
+          "static.cfx.re",
+          "content.cfx.re",
+          "servers-frontend.fivem.net"
         ]
       }
     ],
     "tunnels": [
+      {
+        "address": "92.118.11.80:8443",
+        "sha256": "c09bac55662b2410742ff5a385de3f6d8d1b03918cc68b9360b7943c7a7eff3a"
+      },
       {
         "address": "177.3.198.34:8443",
         "sha256": "08ad3a40823e785f8aaeb5870a8ef54b4f2961eb4d91e8a54d0bc06bb80c1bec"
@@ -1033,5 +1051,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-07T16:44:07Z"
+  "signedAt": "2026-12-07T22:59:15Z"
 }
