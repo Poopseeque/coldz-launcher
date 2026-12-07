@@ -34,6 +34,11 @@
 - ES: El lanzador envía al servidor estadísticas de inicio sin tu apodo ni el nombre del PC (descrito en Ajustes).
 - PT-BR: O launcher envia ao servidor estatísticas de início sem seu apelido nem o nome do PC (descrito em Configurações).
 - `launchapi.rs` (`launch_report`, `play_lines`), `ServerInfo.notice`; README 7ф, 7х, 7ч.
+- Мастер первого запуска: проверит GTA 5, FiveM и связь и приведёт к «Играть»; открыть снова можно из «Настроек».
+- EN: First-run setup: checks GTA 5, FiveM and the connection and takes you to «Play»; reopen it from Settings.
+- ES: Asistente de primer inicio: revisa GTA 5, FiveM y la conexión y te lleva a «Jugar»; se puede abrir de nuevo desde Ajustes.
+- PT-BR: Assistente do primeiro início: verifica GTA 5, FiveM e a conexão e leva a «Jogar»; dá para abrir de novo em Configurações.
+- Мастер: `wizard_info`, `wizard_done`, `wizardDone` в settings.json; README 7ш.
 - В 0.9.0 входит и 0.8.2 (не выходила): нет строки «FiveM недавно вылетал».
 
 ## 0.8.2 (не выпущено, входит в 0.9.0)

@@ -96,6 +96,9 @@ pub struct Settings {
     pub tex_budget_level: u32,
     /// 0.8.0: «Графика при входе» (gfx.rs): "potato" | "medium" | "good"; "" — «Не трогать» (the default).
     pub gfx_preset: String,
+    /// 0.9.0: the first-run wizard (GTA 5, FiveM, connection) was gone through or closed: it does not open by itself again
+    /// (it still opens from «Настройки»).
+    pub wizard_done: bool,
 }
 
 pub fn load(path: &Path) -> Settings {
@@ -220,7 +223,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz-nick-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into() };
+        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into(), wizard_done: true };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"fivemPath\""));

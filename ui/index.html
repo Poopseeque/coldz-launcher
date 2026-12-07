@@ -317,6 +317,22 @@
     </div>
   </div>
 
+  <!-- 0.9.0: мастер первого запуска (README 7ш): GTA 5, FiveM, связь; сам один раз, потом из «Настроек» -->
+  <div class="dialog dialog--wizard" id="wizard" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+      <p class="wizard__steps" id="wizard-steps"><i data-step="1"></i><i data-step="2"></i><i data-step="3"></i></p>
+      <h2 class="dialog__title" id="wizard-title"></h2>
+      <p class="dialog__text" id="wizard-text"></p>
+      <p class="dialog__hint wizard__path" id="wizard-path" hidden></p>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-wizard-next"></button>
+        <button class="btn" id="btn-wizard-extra" hidden></button>
+        <button class="btn" id="btn-wizard-extra2" hidden></button>
+        <button class="btn btn--ghost" id="btn-wizard-close" data-i18n="wizard_skip"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- 0.5.0: настройки и помощь. 0.8.0: «Настройки и помощь» в две колонки; «Графика и FPS» (была своей карточкой #gfx в
        первой сборке 0.8.0) теперь группы «Графика» и «Бюджет текстур» прямо здесь (README 7р) -->
   <div class="dialog dialog--settings" id="settings" hidden>
@@ -386,6 +402,8 @@
               <button class="btn" id="btn-report-open" data-i18n="report_open"></button>
               <!-- 0.6.0: удалить FiveM начисто (src-tauri/src/reset.rs), как батник игрока -->
               <button class="btn" id="btn-reset-open" data-i18n="reset_open"></button>
+              <!-- 0.9.0: мастер первого запуска ещё раз -->
+              <button class="btn" id="btn-wizard-open" data-i18n="wizard_open"></button>
             </div>
           </section>
         </div>

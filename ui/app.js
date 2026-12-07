@@ -85,6 +85,7 @@
     renderRestart();
     renderWorld();
     renderPlayLine();
+    renderWizard();
     renderTiles();
     renderUpdate();
     if (cfg) renderLinks();   // 20.11: Instagram button follows the window language
@@ -918,6 +919,106 @@
       fivemInstalled = false;
     }
     renderFivem();
+  }
+
+  // ------------------------------------------------------------ first-run wizard (0.9.0, README 7ш)
+  // Three screens: GTA 5 found or not; FiveM found or «Скачать FiveM» (fivem.net) / «Указать FiveM.exe»; the connection
+  // checked (the usual check_network) → «Играть». By itself once, for a launcher that never pressed «Играть»
+  // (src-tauri/src/lib.rs wizard_info.first); again from «Настройки». Closed or gone through: settings.json wizardDone.
+  const wiz = { step: 1, info: null, net: null, checking: false };
+  async function openWizard() {
+    wiz.step = 1;
+    wiz.net = null;
+    $("wizard").hidden = false;
+    try { wiz.info = await invoke("wizard_info"); } catch { wiz.info = null; }
+    renderWizard();
+    $("btn-wizard-next").focus();
+  }
+  function closeWizard() {
+    $("wizard").hidden = true;
+    invoke("wizard_done").catch(() => {});
+  }
+  const WIZ_NET = { offline: "net_offline", server: "net_server_down", cfx: "net_cfx", noroute: "via_no_route", via_bad: "via_bad", proxy: "net_proxy", via: "net_via" };
+  function renderWizard() {
+    if ($("wizard").hidden) return;
+    const i = wiz.info || {};
+    const fv = i.fivem || {};
+    document.querySelectorAll("#wizard-steps i").forEach((d) => d.classList.toggle("is-on", Number(d.dataset.step) <= wiz.step));
+    const text = $("wizard-text");
+    const path = $("wizard-path");
+    const next = $("btn-wizard-next");
+    const x1 = $("btn-wizard-extra");
+    const x2 = $("btn-wizard-extra2");
+    x1.hidden = x2.hidden = true;
+    path.hidden = true;
+    text.dataset.state = "";
+    if (wiz.step === 1) {
+      $("wizard-title").textContent = t("wizard_gta_title");
+      text.textContent = t(i.gta ? "wizard_gta_ok" : "wizard_gta_no");
+      text.dataset.state = i.gta ? "ok" : "";
+      if (i.gta) { path.hidden = false; path.textContent = i.gta; }
+      next.textContent = t("wizard_next");
+    } else if (wiz.step === 2) {
+      $("wizard-title").textContent = t("wizard_fivem_title");
+      text.textContent = t(fv.installed ? "wizard_fivem_ok" : "wizard_fivem_no");
+      text.dataset.state = fv.installed ? "ok" : "bad";
+      if (fv.installed && fv.path) { path.hidden = false; path.textContent = fv.path; }
+      if (!fv.installed) {
+        x1.hidden = false; x1.textContent = t("wizard_fivem_get");
+        x2.hidden = false; x2.textContent = t("wizard_fivem_pick");
+      }
+      next.textContent = t(fv.installed ? "wizard_next" : "wizard_fivem_again");
+    } else {
+      $("wizard-title").textContent = t("wizard_net_title");
+      const r = wiz.net;
+      if (wiz.checking) { text.textContent = t("net_checking"); }
+      else if (!r) { text.textContent = t("net_failed"); text.dataset.state = "bad"; }
+      else if (WIZ_NET[r.plan]) { text.textContent = t(WIZ_NET[r.plan]); text.dataset.state = r.plan === "via" ? "ok" : "bad"; }
+      else { text.textContent = t(route === "reserve" ? "net_ok_reserve" : "net_ok"); text.dataset.state = "ok"; }
+      next.textContent = t("play");
+      next.disabled = wiz.checking;
+      if (!wiz.checking) { x1.hidden = false; x1.textContent = t("wizard_net_again"); }
+    }
+    if (wiz.step !== 3) next.disabled = false;
+  }
+  async function wizardCheck() {
+    wiz.checking = true;
+    renderWizard();
+    wiz.net = await runNetCheck();
+    wiz.checking = false;
+    renderWizard();
+  }
+  async function wizardNext() {
+    const fv = (wiz.info && wiz.info.fivem) || {};
+    if (wiz.step === 2 && !fv.installed) {
+      // «Проверить снова»: FiveM was installed meanwhile
+      try { wiz.info = await invoke("wizard_info"); } catch { /* as it was */ }
+      if (wiz.info && wiz.info.fivem && wiz.info.fivem.installed) { fivemInstalled = true; renderFivem(); }
+      renderWizard();
+      return;
+    }
+    if (wiz.step < 3) {
+      wiz.step += 1;
+      renderWizard();
+      if (wiz.step === 3) wizardCheck();
+      return;
+    }
+    closeWizard();
+    play();
+  }
+  async function wizardExtra(which) {
+    if (wiz.step === 2 && which === 1) return openExternal((cfg && cfg.fivemDownloadUrl) || "https://fivem.net/");
+    if (wiz.step === 2 && which === 2) {
+      try {
+        const info = await invoke("pick_fivem", { title: t("pick_fivem_title") });
+        if (info && info.installed) { wiz.info = Object.assign({}, wiz.info, { fivem: info }); fivemInstalled = true; renderFivem(); }
+      } catch (err) {
+        if (err === "not_fivem") { $("wizard-text").textContent = t("pick_fivem_wrong"); return; }
+      }
+      renderWizard();
+      return;
+    }
+    if (wiz.step === 3 && which === 1) wizardCheck();
   }
 
   // «Choose FiveM.exe manually» (0.3.2): the Windows file dialog in Rust (src-tauri/src/fivem.rs). null — closed without
@@ -1805,6 +1906,12 @@
     $("btn-copy").onclick = copyAddress;
     $("btn-recheck").onclick = refreshFivem;
     $("btn-pick-fivem").onclick = pickFivem;
+    // 0.9.0: the first-run wizard
+    $("btn-wizard-next").onclick = wizardNext;
+    $("btn-wizard-extra").onclick = () => wizardExtra(1);
+    $("btn-wizard-extra2").onclick = () => wizardExtra(2);
+    $("btn-wizard-close").onclick = closeWizard;
+    $("btn-wizard-open").onclick = () => { $("settings").hidden = true; openWizard(); };
     $("btn-close-fivem").onclick = closeFivem;
     $("btn-storage-cancel").onclick = () => { invoke("storage_cancel").catch(() => {}); };
     $("btn-storage-skip").onclick = () => { storageUi = null; play({ skipStorage: true }); };
@@ -1835,6 +1942,7 @@
       }
       if (e.key !== "Escape") return;
       if (!$("restart").hidden) $("restart").hidden = true;
+      else if (!$("wizard").hidden) closeWizard();
       else if (!$("reset").hidden) { if (!resetBusy) closeCard("reset"); }
       else if (!$("conflicts").hidden) $("btn-conflicts-later").click();
       else if (!$("pc").hidden) closeCard("pc");
@@ -1882,6 +1990,8 @@
     await refreshFivem();
     loadHint();
     refreshStatus();
+    // 0.9.0: the first-run wizard, by itself only on the very first run (src-tauri/src/lib.rs wizard_info.first)
+    invoke("wizard_info").then((w) => { if (w && w.first) openWizard(); }).catch(() => {});
     // news.json may bring a new server address: check the status again right after it. Then (0.3.4) the connection
     // check once, quietly: about a second and ~70 KB; only a problem shows up (the line under «Играть»), and «Играть»
     // within a minute of a good result does not wait for a new one.
@@ -2261,6 +2371,13 @@
         return out;
       }
       if (cmd === "launch_report") return null;
+      // 0.9.0: ?wizard=1 — the first-run wizard opens by itself; &gta=0 — GTA 5 not found; &fivem=0 — FiveM not found
+      if (cmd === "wizard_info") {
+        const noFivem = q.get("fivem") === "0";
+        return { first: q.get("wizard") === "1", gta: q.get("gta") === "0" ? null : "D:\\Games\\Grand Theft Auto V",
+          fivem: noFivem ? { installed: false, path: null, foundBy: null } : { installed: true, path: "C:\\Users\\x\\AppData\\Local\\FiveM\\FiveM.exe", foundBy: "folder" } };
+      }
+      if (cmd === "wizard_done") return null;
       if (cmd === "crash_hint") {
         const key = q.get("hint");
         if (!key) return null;

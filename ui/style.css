@@ -921,3 +921,11 @@ body:not([data-tab=home]) :is(.hero, .side, .tiles, .t-site) { display: none; }
 }
 /* 861-940 (the window made narrow by hand): the tabs without the numbers, as below 860 */
 @media (max-width: 940px) and (min-width: 861px) { .tab i { display: none; } }
+
+/* 0.9.0: мастер первого запуска — три точки шагов */
+.wizard__steps { display: flex; gap: 6px; margin: 0 0 14px; }
+.wizard__steps i { width: 26px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .14); }
+.wizard__steps i.is-on { background: var(--red); }
+.wizard__path { word-break: break-all; }
+.dialog--wizard .dialog__text[data-state=ok] { color: var(--green); }
+.dialog--wizard .dialog__text[data-state=bad] { color: var(--pink); }

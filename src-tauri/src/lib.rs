@@ -598,6 +598,45 @@ fn detect_fivem(app: AppHandle) -> FivemInfo {
     info_of(find_fivem(&app, "проверка", false))
 }
 
+/// 0.9.0: the first-run wizard (README 7ш): GTA 5 found or not, FiveM found or not; the connection is the usual
+/// `check_network`. `first`: not gone through and «Играть» never pressed (no nick, no route remembered): the window opens it
+/// by itself once. Players of older versions have pressed «Играть», so an update does not show it to them.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+struct WizardInfo {
+    first: bool,
+    gta: Option<String>,
+    fivem: FivemInfo,
+}
+
+/// GTA 5 for the wizard: the folder FiveM uses (CitizenFX.ini `IVPath`), else the first folder the Rockstar launcher log or
+/// the registry names that has GTA5.exe (support.rs).
+fn wizard_gta(fivem: &FivemInfo) -> Option<String> {
+    let has_exe = |d: &std::path::Path| d.join("GTA5.exe").is_file() || d.join("GTA5_Enhanced.exe").is_file();
+    let from_fivem = fivem.path.as_ref().and_then(|p| support::fivem_gta_dir(&support::app_dir(std::path::Path::new(p))));
+    from_fivem
+        .filter(|d| has_exe(d))
+        .or_else(|| support::known_gta_dirs().into_iter().find(|d| has_exe(d)))
+        .map(|d| d.display().to_string())
+}
+
+fn wizard_first(s: &nick::Settings) -> bool {
+    !s.wizard_done && s.nick.trim().is_empty() && s.last_route.is_empty()
+}
+
+#[tauri::command]
+fn wizard_info(app: AppHandle) -> WizardInfo {
+    let s = settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default();
+    let fivem = detect_fivem(app.clone());
+    WizardInfo { first: wizard_first(&s), gta: wizard_gta(&fivem), fivem }
+}
+
+/// The wizard was gone through or closed: it does not open by itself again.
+#[tauri::command]
+fn wizard_done(app: AppHandle) {
+    let _ = update_settings(&app, |s| s.wizard_done = true);
+}
+
 /// "Choose FiveM.exe manually": the Windows file dialog. Ok(None) — closed without a choice; Err("not_fivem") — the
 /// file does not lead to FiveM.exe (fivem.rs resolve), nothing saved; Ok(Some) — saved to settings.json and found.
 #[tauri::command]
@@ -3123,6 +3162,8 @@ pub fn run() {
             get_config,
             launch_report,
             play_lines,
+            wizard_info,
+            wizard_done,
             detect_fivem,
             pick_fivem,
             choose_route,
@@ -3801,6 +3842,22 @@ mod tests {
             let unsigned = site(a, "bm90IGEgc2lnbmF0dXJl".into(), 10).await;
             assert!(first_signed(vec![unsigned, dead], config().news_pubkey.clone()).await.is_none());
         });
+    }
+
+    /// 0.9.0: the wizard opens by itself only for a launcher that never pressed «Играть» and did not go through it.
+    #[test]
+    fn the_wizard_only_on_the_first_run() {
+        assert!(wizard_first(&nick::Settings::default()));
+        assert!(!wizard_first(&nick::Settings { wizard_done: true, ..Default::default() }));
+        // an update from 0.8: «Играть» was pressed (a nick or the route remembered)
+        assert!(!wizard_first(&nick::Settings { nick: "Снег".into(), ..Default::default() }));
+        assert!(!wizard_first(&nick::Settings { last_route: "203.0.113.10:30120".into(), ..Default::default() }));
+        // settings.json of 0.8.x has no wizardDone: read as false, the other fields decide
+        let old: nick::Settings = serde_json::from_str(r#"{"nick":"Снег","launcherId":"abc","lastRoute":"x"}"#).unwrap();
+        assert!(!old.wizard_done && !wizard_first(&old));
+        // no FiveM, no GTA 5 known: nothing found, nothing made up
+        let none = FivemInfo { installed: false, path: None, found_by: None };
+        let _ = wizard_gta(&none);
     }
 
     /// 0.5.0: the server's answers about the restart (0.5.3: the online graph is gone).
