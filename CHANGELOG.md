@@ -3,8 +3,12 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.9.0 (не выпущено)
+## 0.9.0 (7.12.2026)
 
+- Лаунчер больше не закрывается сам сразу после открытия; мастер первого запуска для новичков; под «Играть» очередь и кто из клана в игре; строка от сервера под его состоянием.
+- EN: The launcher no longer closes by itself right after opening; a first-run setup for newcomers; under «Play» the queue and who of your clan is playing; a line from the server under its status.
+- ES: El lanzador ya no se cierra solo justo después de abrirse; asistente de primer inicio para los nuevos; bajo «Jugar» la cola y quién de tu clan está jugando; una línea del servidor bajo su estado.
+- PT-BR: O launcher não fecha mais sozinho logo depois de abrir; assistente do primeiro início para novatos; abaixo de «Jogar» a fila e quem do seu clã está jogando; uma linha do servidor abaixo do status.
 - Античит лаунчера: пока идёт игра, лаунчер раз в минуту проверяет компьютер на программы для читов по списку сервера COLDZ и сообщает серверу только найденное.
 - EN: Launcher anticheat: while you play, the launcher checks the PC for cheat programs once a minute using the COLDZ server's list and tells the server only what it finds.
 - ES: Anticheat del lanzador: mientras juegas, el lanzador revisa el PC una vez por minuto en busca de programas de trampas con la lista del servidor COLDZ y solo informa al servidor de lo encontrado.
