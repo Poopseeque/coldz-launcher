@@ -3,6 +3,16 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.8.2 (не выпущено)
+
+- Под «Играть» больше нет строки «FiveM недавно вылетал. Если это повторится, соберите отчёт для поддержки». Отчёт для поддержки по-прежнему в настройках.
+- EN: The line "FiveM crashed recently. If it happens again, make a report for support" under "Play" is gone. The support report is still in the settings.
+- ES: Ya no aparece bajo «Jugar» la línea «FiveM se cerró hace poco. Si vuelve a pasar, crea un informe para soporte». El informe para soporte sigue en los ajustes.
+- PT-BR: A linha «O FiveM fechou com erro há pouco. Se acontecer de novo, crie um relatório para o suporte» abaixo de «Jogar» foi removida. O relatório para o suporte continua nas configurações.
+- Александр 7.12: «это мы полностью убираем». `support.rs hint`: вылет без видимой причины → `None` (ключ `crash` убран,
+  `hint_crash` из `i18n.js` на 4 языках). Подсказки с причиной (`fixup`, `low_disk`, `two_gta`, `onedrive`, `slow_disk`)
+  остались. README 7д.
+
 ## 0.8.1 (5.12.2026)
 
 - У каждой новости своя картинка, как в макете; длинную новость «Подробнее» открывает целиком. Правила с меткой наказания (бан, мут) и все 8 правил сервера.

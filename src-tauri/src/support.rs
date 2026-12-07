@@ -15,7 +15,8 @@
 //! in the newest FiveM log) the launcher says ONE simple line, the most likely cause first: a damaged game file
 //! («Invalid fixup … .ydr»), little free space, two copies of GTA 5 (FiveM starts another one than the Rockstar
 //! launcher updates), GTA or FiveM inside OneDrive (files «on demand» are not on the disk), GTA on a slow disk (HDD or
-//! a USB stick). Little free space is said also without a crash.
+//! a USB stick). Little free space is said also without a crash. A crash with no visible cause says nothing (0.8.2,
+//! Alexander 7.12: the line «FiveM недавно вылетал, соберите отчёт» is gone; the report is still in the settings).
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -363,7 +364,7 @@ pub struct Facts {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Hint {
-    /// The window shows `hint_<key>`: fixup | low_disk | two_gta | onedrive | slow_disk | crash
+    /// The window shows `hint_<key>`: fixup | low_disk | two_gta | onedrive | slow_disk
     pub key: &'static str,
     /// For the text: the file name (fixup), the drive (low_disk), the folder FiveM uses (two_gta), GB free.
     pub detail: String,
@@ -393,7 +394,8 @@ pub fn hint(f: &Facts) -> Option<Hint> {
     if f.gta_drive.as_ref().map_or(false, |d| matches!(d.kind, "hdd" | "removable")) {
         return h("slow_disk", String::new(), 0);
     }
-    h("crash", String::new(), 0)
+    // 0.8.2: a crash whose cause is not visible gets no line (it only worried players and told them nothing to do)
+    None
 }
 
 /// Everything the hint and the report need, from the real PC.
@@ -878,8 +880,8 @@ mod tests {
     #[test]
     fn one_hint_most_likely_cause_first() {
         let crash = Facts { crash_at: Some(100), fivem_drive: Some(drive(50, "ssd")), gta_drive: Some(drive(50, "ssd")), ..Default::default() };
-        // a crash with nothing else known: «FiveM вылетал, соберите отчёт»
-        assert_eq!(hint(&crash).map(|h| h.key), Some("crash"));
+        // a crash with nothing else known: nothing to say (0.8.2; before: «FiveM вылетал, соберите отчёт»)
+        assert_eq!(hint(&crash), None);
         // no crash, nothing to say
         assert_eq!(hint(&Facts { crash_at: None, ..crash.clone() }), None);
         // slow disk < OneDrive < two copies < little space < damaged file
