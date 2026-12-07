@@ -3,6 +3,20 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.1 (не выпущено)
+
+- Кнопка «Сменить папку GTA» в «Настройках»: у кого две GTA 5, выбирает, какую запускает FiveM; бюджет текстур теперь ставится и видеокартам меньше 8 ГБ.
+- EN: «Change GTA folder» button in «Settings»: with two copies of GTA 5, choose which one FiveM starts; the texture budget is now set for graphics cards under 8 GB too.
+- ES: Botón «Cambiar carpeta de GTA» en «Ajustes»: con dos copias de GTA 5, eliges cuál inicia FiveM; el presupuesto de texturas ahora también se ajusta en tarjetas de menos de 8 GB.
+- PT-BR: Botão «Trocar pasta do GTA» em «Configurações»: com duas cópias do GTA 5, escolha qual o FiveM inicia; o orçamento de texturas agora também é ajustado em placas com menos de 8 GB.
+- Папка GTA 5 (Александр 7.12): «Настройки» → «GTA 5» показывает папку FiveM (`CitizenFX.ini` `IVPath`), меняет её по
+  выбору игрока (окно Windows с `GTA5.exe` или одна из найденных копий), в мастере первого запуска тоже. Только при
+  закрытом FiveM, только эта строка, прежний файл в `CitizenFX.ini.coldz-bak`; GTA 5 Enhanced не принимается. README 7ы,
+  `gamebuild.rs`, `lib.rs gta_folder`, `set_gta_folder`; исключение записано в `docs/ПРАВИЛА.md`.
+- Бюджет текстур «Авто» (Александр 7.12: «надо трогать меньше 8»): меньше 8 ГБ видеопамяти — уровень, который влезает в
+  70 % памяти (6 ГБ → 25 %, 7 ГБ → 40 %); 4 ГБ и меньше по-прежнему не трогает. README 7п.
+- Папку GTA 5 у FiveM лаунчер теперь читает и из файла UTF-16, и в кодировке Windows (отчёт для поддержки, мастер).
+
 ## 0.9.0 (7.12.2026)
 
 - Лаунчер больше не закрывается сам сразу после открытия; мастер первого запуска для новичков; под «Играть» очередь и кто из клана в игре; строка от сервера под его состоянием.

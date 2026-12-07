@@ -206,6 +206,11 @@ fn find_key(ls: &[(usize, usize, usize)], b: &[u8], range: (usize, usize), key: 
 
 /// The value of `key` in `[Game]` as FiveM reads it (quotes around it dropped, like Win32). None: no such key.
 pub fn value(b: &[u8], key: &str) -> Option<String> {
+    value_bytes(b, key).map(|v| String::from_utf8_lossy(&v).into_owned())
+}
+
+/// The same, as the bytes of the file (0.9.1: an ANSI file keeps its own code page).
+fn value_bytes(b: &[u8], key: &str) -> Option<Vec<u8>> {
     let ls = lines(b);
     let range = game_section(&ls, b)?;
     let i = find_key(&ls, b, range, key)?;
@@ -215,7 +220,7 @@ pub fn value(b: &[u8], key: &str) -> Option<String> {
         [q, inner @ .., z] if (*q == b'"' || *q == b'\'') && q == z => inner,
         v => v,
     };
-    Some(String::from_utf8_lossy(v).into_owned())
+    Some(v.to_vec())
 }
 
 /// `GetPrivateProfileInt`: the leading digits of the value. None: no key or no digits.
@@ -237,11 +242,18 @@ fn newline(b: &[u8]) -> &'static [u8] {
 /// Sets `key=value` in the first `[Game]` section: the key's line is replaced (its line break kept), a missing key goes
 /// after the last non-empty line of the section, a missing section goes to the end. Nothing else changes.
 pub fn set_values(b: &[u8], pairs: &[(&str, String)]) -> Vec<u8> {
+    let raw: Vec<(&str, Vec<u8>)> = pairs.iter().map(|(k, v)| (*k, v.as_bytes().to_vec())).collect();
+    set_values_raw(b, &raw)
+}
+
+/// The same with values as bytes (0.9.1: a GTA folder in the ANSI code page of an ANSI file).
+fn set_values_raw(b: &[u8], pairs: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let nl = newline(b);
     let mut out = b.to_vec();
     for (key, val) in pairs {
         let ls = lines(&out);
-        let line = format!("{key}={val}").into_bytes();
+        let mut line = format!("{key}=").into_bytes();
+        line.extend_from_slice(val);
         let Some(range) = game_section(&ls, &out) else {
             if !out.is_empty() && !out.ends_with(b"\n") {
                 out.extend_from_slice(nl);
@@ -440,6 +452,179 @@ pub fn log_lines(o: &Outcome) -> Vec<String> {
             v.extend(changes.iter().map(|c| format!("не записано {}", change(c))));
             v
         }
+    }
+}
+
+// ---------------------------------------------------------------- 0.9.1: the GTA folder FiveM uses (README 7ы)
+//
+// Players with two copies of GTA 5 (Steam and the game's own launcher, a copy on another disk) asked for a way to switch
+// FiveM between them without reinstalling FiveM (Alexander, 7.12.2026). FiveM keeps the folder in `[Game] IVPath=` of
+// the same CitizenFX.ini and reads it with the Win32 profile API: a UTF-16 file as Unicode, any other file in the ANSI
+// code page of Windows. The launcher changes only that line, only by the player's own choice in the window, only while
+// FiveM is not running (a running FiveM writes the file itself when it exits); the previous file stays next to it as
+// `CitizenFX.ini.coldz-bak`.
+
+pub const KEY_GTA: &str = "IVPath";
+/// The file before the last change of the GTA folder.
+pub const GTA_BACKUP: &str = "CitizenFX.ini.coldz-bak";
+
+/// The folder as FiveM keeps it: no slash at the end (a drive root keeps its own: `D:\`).
+pub fn gta_dir_text(dir: &str) -> String {
+    let t = dir.trim();
+    let cut = t.trim_end_matches(['\\', '/']);
+    if cut.len() <= 2 && cut.ends_with(':') {
+        format!("{cut}\\")
+    } else {
+        cut.to_string()
+    }
+}
+
+/// The GTA folder FiveM uses, read as FiveM reads it. None: no file content, no `[Game]`, no `IVPath`, an empty value.
+pub fn gta_dir_of(raw: &[u8], ansi: &dyn Fn(&[u8]) -> String) -> Option<String> {
+    let (b, enc) = decode(raw).ok()?;
+    let v = value_bytes(&b, KEY_GTA)?;
+    let text = match enc {
+        Encoding::Utf16 => String::from_utf8_lossy(&v).into_owned(),
+        Encoding::Bytes => ansi(&v),
+    };
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The file with `IVPath` set to `dir`, in the file's own encoding; every other line, the line ends and the encoding
+/// stay. An ANSI file takes the folder in the ANSI code page (`ansi`: None when that code page has no such letters);
+/// a plain ASCII file then becomes UTF-16 (what FiveM itself reads as Unicode). Err("chars"): an ANSI file with other
+/// letters already in it and a folder name the code page cannot hold: not written.
+pub fn set_gta_dir(raw: &[u8], dir: &str, ansi: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>, &'static str> {
+    let (b, enc) = decode(raw)?;
+    let dir = gta_dir_text(dir);
+    let pair = |v: Vec<u8>| [(KEY_GTA, v)];
+    match enc {
+        Encoding::Utf16 => Ok(encode(set_values_raw(&b, &pair(dir.into_bytes())), Encoding::Utf16)),
+        Encoding::Bytes if dir.is_ascii() => Ok(set_values_raw(&b, &pair(dir.into_bytes()))),
+        Encoding::Bytes => {
+            if let Some(a) = ansi(&dir) {
+                return Ok(set_values_raw(&b, &pair(a)));
+            }
+            if b.is_ascii() {
+                return Ok(encode(set_values_raw(&b, &pair(dir.into_bytes())), Encoding::Utf16));
+            }
+            Err("chars")
+        }
+    }
+}
+
+/// What changing the GTA folder did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GtaOutcome {
+    /// FiveM already uses that folder: not written.
+    Same,
+    /// Written; `was`: the folder before (None: there was none).
+    Written { was: Option<String> },
+}
+
+/// Sets the GTA folder in `FiveM.app\CitizenFX.ini`. Call only while FiveM is not running. Err: "no_app" (no FiveM.app
+/// folder: nothing created), "chars" (see `set_gta_dir`), "read_only", "save_failed", or the file is broken.
+pub fn write_gta_dir(
+    app_dir: &Path,
+    dir: &str,
+    ansi_in: &dyn Fn(&str) -> Option<Vec<u8>>,
+    ansi_out: &dyn Fn(&[u8]) -> String,
+) -> Result<GtaOutcome, String> {
+    if !app_dir.is_dir() {
+        return Err("no_app".into());
+    }
+    let path = app_dir.join(INI);
+    let raw = match std::fs::read(&path) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("save_failed: не прочитать: {}", io_why(&e, &path))),
+    };
+    let was = raw.as_deref().and_then(|r| gta_dir_of(r, ansi_out));
+    let dir = gta_dir_text(dir);
+    if was.as_deref().is_some_and(|w| crate::support::same_dir(Path::new(w), Path::new(&dir))) {
+        return Ok(GtaOutcome::Same);
+    }
+    let new = set_gta_dir(raw.as_deref().unwrap_or_default(), &dir, ansi_in).map_err(str::to_string)?;
+    if let Some(old) = &raw {
+        // the previous file: a way back by hand (README 7ы); a failed copy does not stop the change
+        let _ = std::fs::write(app_dir.join(GTA_BACKUP), old);
+    }
+    write_whole(&path, &new).map_err(|e| {
+        if std::fs::metadata(&path).is_ok_and(|m| m.permissions().readonly()) {
+            "read_only".to_string()
+        } else {
+            format!("save_failed: {}", io_why(&e, &path))
+        }
+    })?;
+    Ok(GtaOutcome::Written { was })
+}
+
+/// The ANSI code page of Windows (what the profile API uses for a non-Unicode file): the folder in it, None when it has
+/// no such letters.
+#[cfg(windows)]
+pub fn ansi_bytes(s: &str) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Globalization::{GetACP, WideCharToMultiByte, CP_ACP, WC_NO_BEST_FIT_CHARS};
+    let w: Vec<u16> = s.encode_utf16().collect();
+    if w.is_empty() {
+        return Some(Vec::new());
+    }
+    // 65001: Windows set to UTF-8 for everything; the flags below are not allowed for it
+    if unsafe { GetACP() } == 65001 {
+        return Some(s.as_bytes().to_vec());
+    }
+    unsafe {
+        let mut used = 0i32;
+        let n = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.as_ptr(), w.len() as i32, std::ptr::null_mut(), 0, std::ptr::null(), &mut used);
+        if n <= 0 || used != 0 {
+            return None;
+        }
+        let mut out = vec![0u8; n as usize];
+        let m = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.as_ptr(), w.len() as i32, out.as_mut_ptr(), n, std::ptr::null(), &mut used);
+        (m == n && used == 0).then_some(out)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn ansi_bytes(s: &str) -> Option<Vec<u8>> {
+    s.is_ascii().then(|| s.as_bytes().to_vec())
+}
+
+/// Bytes of a non-Unicode file in the ANSI code page of Windows → text.
+#[cfg(windows)]
+pub fn ansi_text(b: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
+    if b.is_empty() || b.is_ascii() {
+        return String::from_utf8_lossy(b).into_owned();
+    }
+    unsafe {
+        let n = MultiByteToWideChar(CP_ACP, 0, b.as_ptr(), b.len() as i32, std::ptr::null_mut(), 0);
+        if n <= 0 {
+            return String::from_utf8_lossy(b).into_owned();
+        }
+        let mut w = vec![0u16; n as usize];
+        let m = MultiByteToWideChar(CP_ACP, 0, b.as_ptr(), b.len() as i32, w.as_mut_ptr(), n);
+        String::from_utf16_lossy(&w[..m.max(0) as usize])
+    }
+}
+
+#[cfg(not(windows))]
+pub fn ansi_text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// The chosen file or folder → the GTA folder for FiveM. Err: "gta_enhanced" (GTA 5 Enhanced: FiveM does not run on
+/// it), "not_gta" (no GTA5.exe there).
+pub fn gta_choice(picked: &Path) -> Result<PathBuf, &'static str> {
+    let dir = if picked.is_dir() { picked.to_path_buf() } else { picked.parent().map(Path::to_path_buf).unwrap_or_default() };
+    let name = picked.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if name == "gta5_enhanced.exe" || (!dir.join("GTA5.exe").is_file() && dir.join("GTA5_Enhanced.exe").is_file()) {
+        return Err("gta_enhanced");
+    }
+    if dir.join("GTA5.exe").is_file() {
+        Ok(dir)
+    } else {
+        Err("not_gta")
     }
 }
 
@@ -684,6 +869,139 @@ mod tests {
         perm.set_readonly(false);
         std::fs::set_permissions(app.join(INI), perm).unwrap();
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A test code page: Cyrillic «Ю» as one byte 0xDE (as cp1251), anything else non-ASCII is missing.
+    fn cp_in(s: &str) -> Option<Vec<u8>> {
+        s.chars().map(|c| if c.is_ascii() { Some(c as u8) } else if c == 'Ю' { Some(0xDE) } else { None }).collect()
+    }
+    fn cp_out(b: &[u8]) -> String {
+        b.iter().map(|&c| if c == 0xDE { 'Ю' } else { c as char }).collect()
+    }
+    fn utf16(text: &str) -> Vec<u8> {
+        let mut raw = vec![0xFF, 0xFE];
+        for u in text.encode_utf16() {
+            raw.extend_from_slice(&u.to_le_bytes());
+        }
+        raw
+    }
+
+    #[test]
+    fn gta_folder_text() {
+        assert_eq!(gta_dir_text(r" D:\Games\GTA V\ "), r"D:\Games\GTA V");
+        assert_eq!(gta_dir_text("D:/Games/GTA V/"), "D:/Games/GTA V");
+        assert_eq!(gta_dir_text(r"D:\"), r"D:\");
+        assert_eq!(gta_dir_text("D:"), r"D:\");
+    }
+
+    #[test]
+    fn gta_folder_changes_only_its_line() {
+        // the owner's file: only IVPath changes, the build keys and the line ends stay
+        let out = set_gta_dir(OWNER_INI, r"D:\Rockstar Games\Grand Theft Auto V\", &cp_in).unwrap();
+        let want = String::from_utf8_lossy(OWNER_INI).replace(r"E:\SteamLibrary\steamapps\common\Grand Theft Auto V", r"D:\Rockstar Games\Grand Theft Auto V");
+        assert_eq!(String::from_utf8(out.clone()).unwrap(), want);
+        assert_eq!(gta_dir_of(&out, &cp_out).as_deref(), Some(r"D:\Rockstar Games\Grand Theft Auto V"));
+        assert!(plan(&out, &coldz()).is_empty(), "the build keys are untouched");
+        // LF file, no IVPath yet: added into [Game], other sections stay
+        let out = set_gta_dir(b"[Game]\nSavedBuildNumber=3258\n\n[Other]\nIVPath=X\n", r"C:\GTA", &cp_in).unwrap();
+        assert_eq!(out, b"[Game]\nSavedBuildNumber=3258\nIVPath=C:\\GTA\n\n[Other]\nIVPath=X\n");
+        // no file: a new one with [Game]
+        assert_eq!(set_gta_dir(b"", r"C:\GTA", &cp_in).unwrap(), b"[Game]\r\nIVPath=C:\\GTA\r\n");
+        // the key in another case, quoted: replaced in place
+        let out = set_gta_dir(b"[game]\r\nivpath=\"E:\\Old\"\r\nPureLevel=1\r\n", r"E:\New", &cp_in).unwrap();
+        assert_eq!(out, b"[game]\r\nIVPath=E:\\New\r\nPureLevel=1\r\n");
+        assert_eq!(gta_dir_of(b"[Game]\r\nIVPath=\"E:\\Old\"\r\n", &cp_out).as_deref(), Some(r"E:\Old"));
+        assert_eq!(gta_dir_of(b"[Game]\r\nIVPath=\r\n", &cp_out), None);
+        assert_eq!(gta_dir_of(b"[Other]\r\nIVPath=E:\\GTA\r\n", &cp_out), None);
+    }
+
+    #[test]
+    fn gta_folder_letters() {
+        // ANSI file, a folder the code page holds: written in the code page, read back the same
+        let out = set_gta_dir(b"[Game]\r\nIVPath=C:\\GTA\r\nPureLevel=1\r\n", r"C:\Users\Ю\GTA V", &cp_in).unwrap();
+        assert_eq!(out, b"[Game]\r\nIVPath=C:\\Users\\\xDE\\GTA V\r\nPureLevel=1\r\n");
+        assert_eq!(gta_dir_of(&out, &cp_out).as_deref(), Some(r"C:\Users\Ю\GTA V"));
+        // a folder the code page does not hold, the file is plain ASCII: the file becomes UTF-16, all lines kept
+        let out = set_gta_dir(b"[Game]\r\nIVPath=C:\\GTA\r\nPureLevel=1\r\n", r"C:\Игры\GTA V", &cp_in).unwrap();
+        assert_eq!(out, utf16("[Game]\r\nIVPath=C:\\Игры\\GTA V\r\nPureLevel=1\r\n"));
+        assert_eq!(gta_dir_of(&out, &cp_out).as_deref(), Some(r"C:\Игры\GTA V"));
+        // the same with other letters already in the ANSI file: not written
+        assert_eq!(set_gta_dir(b"[Game]\r\nIVPath=C:\\\xDE\r\n", r"C:\Игры", &cp_in), Err("chars"));
+        // a UTF-16 file stays UTF-16
+        let raw = utf16("[Game]\r\nIVPath=C:\\Users\\Юрка\\GTA V\r\nSavedBuildNumber=3258\r\n");
+        assert_eq!(gta_dir_of(&raw, &cp_out).as_deref(), Some(r"C:\Users\Юрка\GTA V"));
+        let out = set_gta_dir(&raw, r"E:\Steam\GTA V", &cp_in).unwrap();
+        assert_eq!(out, utf16("[Game]\r\nIVPath=E:\\Steam\\GTA V\r\nSavedBuildNumber=3258\r\n"));
+        assert!(set_gta_dir(b"\xFE\xFF\x00[", r"C:\GTA", &cp_in).is_err());
+    }
+
+    #[test]
+    fn gta_folder_on_disk() {
+        // no FiveM.app: nothing created
+        let d = tmp("gta-noapp");
+        assert_eq!(write_gta_dir(&d.join("FiveM.app"), r"C:\GTA", &cp_in, &cp_out), Err("no_app".to_string()));
+        assert!(!d.join("FiveM.app").exists());
+        let _ = std::fs::remove_dir_all(&d);
+
+        let d = tmp("gta");
+        let app = d.join("FiveM.app");
+        std::fs::create_dir_all(&app).unwrap();
+        // no file yet: created, no backup
+        assert_eq!(write_gta_dir(&app, r"C:\GTA", &cp_in, &cp_out), Ok(GtaOutcome::Written { was: None }));
+        assert_eq!(std::fs::read(app.join(INI)).unwrap(), b"[Game]\r\nIVPath=C:\\GTA\r\n");
+        assert!(!app.join(GTA_BACKUP).exists());
+        // the owner's file: another folder; the old file stays as the backup, no temporary file left
+        std::fs::write(app.join(INI), OWNER_INI).unwrap();
+        let o = write_gta_dir(&app, r"D:\Rockstar Games\Grand Theft Auto V", &cp_in, &cp_out);
+        assert_eq!(o, Ok(GtaOutcome::Written { was: Some(r"E:\SteamLibrary\steamapps\common\Grand Theft Auto V".into()) }));
+        assert_eq!(std::fs::read(app.join(GTA_BACKUP)).unwrap(), OWNER_INI);
+        assert_eq!(std::fs::read_dir(&app).unwrap().count(), 2);
+        // the same folder again (another case, a slash at the end): not written
+        let before = std::fs::read(app.join(INI)).unwrap();
+        assert_eq!(write_gta_dir(&app, r"d:\rockstar games\grand theft auto v\", &cp_in, &cp_out), Ok(GtaOutcome::Same));
+        assert_eq!(std::fs::read(app.join(INI)).unwrap(), before);
+        // read-only: left as it is
+        let mut perm = std::fs::metadata(app.join(INI)).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(app.join(INI), perm.clone()).unwrap();
+        assert_eq!(write_gta_dir(&app, r"C:\Other", &cp_in, &cp_out), Err("read_only".to_string()));
+        assert_eq!(std::fs::read(app.join(INI)).unwrap(), before);
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(app.join(INI), perm).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn gta_folder_choice() {
+        let d = tmp("gta-choice");
+        let legacy = d.join("GTA V");
+        let enhanced = d.join("GTA V Enhanced");
+        let empty = d.join("Empty");
+        for (dir, exe) in [(&legacy, "GTA5.exe"), (&legacy, "PlayGTAV.exe"), (&enhanced, "GTA5_Enhanced.exe")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(exe), b"").unwrap();
+        }
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(gta_choice(&legacy.join("GTA5.exe")), Ok(legacy.clone()));
+        assert_eq!(gta_choice(&legacy.join("PlayGTAV.exe")), Ok(legacy.clone()));
+        assert_eq!(gta_choice(&legacy), Ok(legacy.clone()));
+        assert_eq!(gta_choice(&enhanced.join("GTA5_Enhanced.exe")), Err("gta_enhanced"));
+        assert_eq!(gta_choice(&enhanced), Err("gta_enhanced"));
+        assert_eq!(gta_choice(&empty), Err("not_gta"));
+        assert_eq!(gta_choice(&empty.join("other.exe")), Err("not_gta"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn gta_folder_code_page() {
+        // ASCII always holds; what this PC's code page gives back reads back the same
+        assert_eq!(ansi_bytes(r"D:\GTA V").as_deref(), Some(&b"D:\\GTA V"[..]));
+        assert_eq!(ansi_text(b"D:\\GTA V"), r"D:\GTA V");
+        if let Some(b) = ansi_bytes(r"C:\Юра") {
+            assert_eq!(ansi_text(&b), r"C:\Юра");
+        }
     }
 
     #[test]

@@ -40,18 +40,11 @@ pub fn app_dir(fivem_exe: &Path) -> PathBuf {
     fivem_exe.parent().map(|d| d.join("FiveM.app")).unwrap_or_default()
 }
 
-/// `key=value` from an ini text (any section), the first one.
-pub fn ini_value(text: &str, key: &str) -> Option<String> {
-    text.lines().find_map(|l| {
-        let (k, v) = l.split_once('=')?;
-        (k.trim().eq_ignore_ascii_case(key)).then(|| v.trim().to_string()).filter(|v| !v.is_empty())
-    })
-}
-
-/// The GTA folder FiveM uses (`CitizenFX.ini` → `IVPath`).
+/// The GTA folder FiveM uses (`CitizenFX.ini` → `[Game] IVPath`), read as FiveM reads it (0.9.1: UTF-16 and the ANSI code
+/// page too, gamebuild.rs).
 pub fn fivem_gta_dir(app: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(app.join("CitizenFX.ini")).ok()?;
-    ini_value(&text, "IVPath").map(PathBuf::from)
+    let raw = std::fs::read(app.join("CitizenFX.ini")).ok()?;
+    crate::gamebuild::gta_dir_of(&raw, &crate::gamebuild::ansi_text).map(PathBuf::from)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -856,9 +849,13 @@ mod tests {
     #[test]
     fn reads_fivem_ini_and_rockstar_log() {
         let ini = "[Game]\r\nIVPath=E:\\SteamLibrary\\steamapps\\common\\Grand Theft Auto V\r\nSavedBuildNumber=3258\r\n";
-        assert_eq!(ini_value(ini, "IVPath").as_deref(), Some("E:\\SteamLibrary\\steamapps\\common\\Grand Theft Auto V"));
-        assert_eq!(ini_value(ini, "ivpath").is_some(), true);
-        assert_eq!(ini_value(ini, "Nope"), None);
+        let dir = std::env::temp_dir().join(format!("coldz-support-ini-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("CitizenFX.ini"), ini).unwrap();
+        assert_eq!(fivem_gta_dir(&dir), Some(PathBuf::from("E:\\SteamLibrary\\steamapps\\common\\Grand Theft Auto V")));
+        std::fs::write(dir.join("CitizenFX.ini"), "[Game]\r\nSavedBuildNumber=3258\r\n").unwrap();
+        assert_eq!(fivem_gta_dir(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
 
         // the «Installed titles» table of the Rockstar Games Launcher
         let log = "[2026-11-18 08:44:06.947] [DISPLAY] [Main ] [titlestorage] Installed titles:\r\n\

@@ -737,8 +737,14 @@ impl Sources for System {
 // ---------------------------------------------------------------- choosing FiveM.exe by hand
 
 /// The Windows "Open" dialog for FiveM.exe. None — closed without a choice. `owner` — the launcher window (HWND).
-#[cfg(windows)]
 pub fn pick_file(title: &str, owner: isize) -> Option<PathBuf> {
+    let start = env_path("LOCALAPPDATA");
+    pick_file_of(title, owner, "FiveM.exe\0FiveM.exe\0*.exe\0*.exe\0\0", start.as_deref())
+}
+
+/// 0.9.1: the same dialog for any file: `filter` as Windows wants it (name\0pattern\0…\0\0), `start` the folder it opens in.
+#[cfg(windows)]
+pub fn pick_file_of(title: &str, owner: isize, filter: &str, start: Option<&Path>) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
@@ -747,9 +753,9 @@ pub fn pick_file(title: &str, owner: isize) -> Option<PathBuf> {
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
-    let filter: Vec<u16> = "FiveM.exe\0FiveM.exe\0*.exe\0*.exe\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let title = wide(title);
-    let start = wide(&env_path("LOCALAPPDATA").map(|p| p.display().to_string()).unwrap_or_default());
+    let start = wide(&start.map(|p| p.display().to_string()).unwrap_or_default());
     let mut file = vec![0u16; 32768];
     unsafe {
         let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
@@ -776,7 +782,7 @@ pub fn pick_file(title: &str, owner: isize) -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
-pub fn pick_file(_title: &str, _owner: isize) -> Option<PathBuf> {
+pub fn pick_file_of(_title: &str, _owner: isize, _filter: &str, _start: Option<&Path>) -> Option<PathBuf> {
     None
 }
 

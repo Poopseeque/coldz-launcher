@@ -20,7 +20,7 @@
 //!     before FiveM starts, from FiveM's own address, continuing after a break, checked by SHA-1,
 //!   * 0.7.6: before starting FiveM raises FiveM's «Extended Texture Budget» (`vid_budgetScale` in
 //!     `%APPDATA%\CitizenFX\fivem.cfg`) for the graphics card: 12 GB and more — the maximum, 8 GB — the middle, less —
-//!     not touched; only raised, a copy of the file first, a switch in «Настройки» (texbudget.rs),
+//!     not touched (0.9.1: what fits in 70 % of the video memory, 4 GB and less not touched); only raised, a copy of the file first, a switch in «Настройки» (texbudget.rs),
 //!   * 0.8.0: «Графика» in «Настройки» (README 7р): before FiveM starts sets the game's graphics preset the player picked
 //!     («Картошка», «Средне», «Хорошо»; «Не трогать» by default) in `%APPDATA%\CitizenFX\gta5_settings.xml`: only the
 //!     quality fields, the player's own values kept for «Вернуть мои настройки» (gfx.rs); the texture budget by the card,
@@ -664,6 +664,117 @@ async fn pick_fivem(app: AppHandle, title: String) -> Result<Option<FivemInfo>, 
         .1
         .map_err(|_| "save_failed".to_string())?;
     Ok(Some(info_of(find_fivem(&app, "указан вручную", true))))
+}
+
+// ---------------------------------------------------------------- 0.9.1: the GTA folder FiveM uses (README 7ы)
+
+/// «Папка GTA 5» in «Настройки» and the wizard: the folder FiveM uses and the other copies of GTA 5 on this PC.
+#[derive(Serialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct GtaFolder {
+    /// FiveM (its FiveM.app folder) found: the folder can be changed.
+    fivem: bool,
+    /// The folder FiveM uses (`IVPath`). None: FiveM has not been told yet (it asks on its start).
+    path: Option<String>,
+    /// That folder has GTA5.exe.
+    ok: bool,
+    /// Other folders with GTA5.exe (the game's launcher log, the registry): one click to take one.
+    others: Vec<String>,
+}
+
+/// `FiveM.app` of the FiveM the launcher found; the sandbox: `<folder>\FiveM\FiveM.app` (sandbox.rs).
+fn fivem_app_dir(app: &AppHandle) -> Option<PathBuf> {
+    if let Some(root) = sandbox::root() {
+        return Some(root.join("FiveM").join("FiveM.app"));
+    }
+    find_fivem(app, "папка GTA", false).map(|f| support::app_dir(&f.path))
+}
+
+fn gta_folder_of(app_dir: Option<&std::path::Path>) -> GtaFolder {
+    let has_exe = |d: &std::path::Path| d.join("GTA5.exe").is_file();
+    let fivem = app_dir.is_some_and(|d| d.is_dir());
+    let path = app_dir.and_then(support::fivem_gta_dir);
+    let ok = path.as_deref().is_some_and(has_exe);
+    let known = if sandbox::on() { Vec::new() } else { support::known_gta_dirs() };
+    let mut others: Vec<PathBuf> = Vec::new();
+    for k in known {
+        let same = path.as_deref().is_some_and(|p| support::same_dir(p, &k));
+        if !same && has_exe(&k) && !others.iter().any(|o| support::same_dir(o, &k)) {
+            others.push(k);
+        }
+    }
+    GtaFolder {
+        fivem,
+        path: path.map(|p| p.display().to_string()),
+        ok,
+        others: others.iter().map(|p| gamebuild::gta_dir_text(&p.display().to_string())).collect(),
+    }
+}
+
+#[tauri::command]
+fn gta_folder(app: AppHandle) -> GtaFolder {
+    gta_folder_of(fivem_app_dir(&app).as_deref())
+}
+
+/// Changes the GTA folder FiveM uses. `dir`: one of `others`; None: the Windows dialog (GTA5.exe). Ok(None): closed
+/// without a choice. Err: "fivem_running" (close FiveM first: it writes the file itself when it exits), "no_fivem",
+/// "not_gta", "gta_enhanced", "chars", "read_only", "save_failed".
+#[tauri::command]
+async fn set_gta_folder(app: AppHandle, dir: Option<String>, title: String) -> Result<Option<GtaFolder>, String> {
+    if fivem_running_now() {
+        return Err("fivem_running".into());
+    }
+    let app_dir = fivem_app_dir(&app).filter(|d| d.is_dir()).ok_or_else(|| "no_fivem".to_string())?;
+    let picked = match dir {
+        Some(d) => PathBuf::from(d),
+        None => {
+            #[cfg(windows)]
+            let owner: isize = app
+                .get_webview_window("main")
+                .and_then(|w| w.hwnd().ok())
+                .map_or(0, |h| h.0 as isize);
+            #[cfg(not(windows))]
+            let owner: isize = 0;
+            let start = support::fivem_gta_dir(&app_dir).filter(|d| d.is_dir());
+            let file = tauri::async_runtime::spawn_blocking(move || {
+                fivem::pick_file_of(&title, owner, "GTA5.exe\0GTA5.exe;PlayGTAV.exe;GTA5_Enhanced.exe\0*.exe\0*.exe\0\0", start.as_deref())
+            })
+            .await
+            .map_err(|_| "dialog_failed".to_string())?;
+            let Some(file) = file else {
+                return Ok(None);
+            };
+            file
+        }
+    };
+    let log = search_log_path(&app);
+    let gta = gamebuild::gta_choice(&picked).map_err(|e| {
+        if let Some(log) = &log {
+            fivem::write_log(log, &format!("Папка GTA: выбрано {}: не подходит ({e})", picked.display()), &[]);
+        }
+        e.to_string()
+    })?;
+    // FiveM may have been started while the dialog was open
+    if fivem_running_now() {
+        return Err("fivem_running".into());
+    }
+    let gta_text = gamebuild::gta_dir_text(&gta.display().to_string());
+    let outcome = gamebuild::write_gta_dir(&app_dir, &gta_text, &gamebuild::ansi_bytes, &gamebuild::ansi_text);
+    if let Some(log) = &log {
+        let line = match &outcome {
+            Ok(gamebuild::GtaOutcome::Same) => format!("FiveM уже берёт эту папку, файл не тронут: {gta_text}"),
+            Ok(gamebuild::GtaOutcome::Written { was }) => {
+                format!("{} → {gta_text} (прежний файл: {})", was.as_deref().unwrap_or("(не было)"), gamebuild::GTA_BACKUP)
+            }
+            Err(e) => format!("не записано ({e}): {gta_text}"),
+        };
+        fivem::write_log(log, &format!("Папка GTA для FiveM (CitizenFX.ini IVPath), выбор игрока: {line}"), &[]);
+    }
+    outcome.map_err(|e| {
+        let code = e.split(':').next().unwrap_or_default();
+        if ["chars", "read_only"].contains(&code) { code.to_string() } else { "save_failed".to_string() }
+    })?;
+    Ok(Some(gta_folder_of(Some(&app_dir))))
 }
 
 /// When the launcher last started FiveM: a second "Play" while FiveM is still starting must not start it again.
@@ -3166,6 +3277,8 @@ pub fn run() {
             wizard_done,
             detect_fivem,
             pick_fivem,
+            gta_folder,
+            set_gta_folder,
             choose_route,
             game_build,
             storage_download,
@@ -3501,6 +3614,40 @@ mod tests {
         let app = include_str!("../../ui/app.js");
         assert!(app.contains("const keep = !!(res && res.keepOpen);") && app.contains("keep ? \"launched_keep\""));
         assert!(include_str!("../../ui/index.html").contains("data-i18n=\"ac_note\""));
+    }
+
+    /// 0.9.1 (Alexander 7.12, README 7ы): «Папка GTA 5» in «Настройки» and in the wizard: every text on 4 languages, no
+    /// long dashes, no company name; every error of set_gta_folder has its text; the window asks Rust, never writes itself.
+    #[test]
+    fn gta_folder_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js");
+        let html = include_str!("../../ui/index.html");
+        let keys = [
+            "set_gta", "gta_folder", "gta_hint", "gta_folder_none", "gta_folder_missing", "gta_no_fivem", "gta_change", "gta_others",
+            "gta_pick_title", "gta_changed", "gta_same", "gta_err_fivem_running", "gta_err_not_gta", "gta_err_gta_enhanced",
+            "gta_err_chars", "gta_err_read_only", "gta_err_save_failed", "wizard_gta_change",
+        ];
+        for key in keys {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let low = l.to_lowercase();
+                for bad in ["—", "rockstar", "обход", "vpn", "http"] {
+                    assert!(!low.contains(bad), "{key}: {l}");
+                }
+            }
+            assert!(app.contains(&format!("\"{key}\"")) || html.contains(&format!("\"{key}\"")) || key.starts_with("gta_err_"), "{key} is used");
+        }
+        for code in ["fivem_running", "no_fivem", "not_gta", "gta_enhanced", "chars", "read_only", "save_failed"] {
+            assert!(app.contains(&format!("{code}: 1")), "{code}");
+        }
+        assert!(app.contains("invoke(\"gta_folder\")") && app.contains("invoke(\"set_gta_folder\""));
+        assert!(html.contains("id=\"btn-gta-change\"") && html.contains("id=\"gta-others\""));
+        // the handler knows both commands
+        let me = include_str!("lib.rs");
+        let handlers = &me[me.find("generate_handler![").unwrap()..];
+        assert!(handlers.contains("gta_folder,") && handlers.contains("set_gta_folder,"));
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.

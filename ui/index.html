@@ -373,6 +373,22 @@
           </section>
         </div>
         <div class="settings__col">
+          <!-- 0.9.1: какую GTA 5 запускает FiveM (CitizenFX.ini IVPath, src-tauri/src/gamebuild.rs, README 7ы): у кого две GTA -->
+          <section class="settings__group settings__group--gta" id="settings-gta">
+            <h3 class="settings__cap"><i class="dot"></i><span data-i18n="set_gta"></span></h3>
+            <div class="settings__row">
+              <b data-i18n="gta_folder"></b>
+              <code class="settings__path" id="gta-path" hidden></code>
+              <small id="gta-state" hidden></small>
+              <button class="btn btn--sm" id="btn-gta-change" data-i18n="gta_change"></button>
+            </div>
+            <div class="settings__row" id="gta-others-row" hidden>
+              <small data-i18n="gta_others"></small>
+              <div class="settings__paths" id="gta-others"></div>
+            </div>
+            <small class="settings__note" id="gta-status" hidden></small>
+            <small class="settings__note" data-i18n="gta_hint"></small>
+          </section>
           <!-- 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs): «Играть» сначала включает её, один запрос Windows -->
           <section class="settings__group settings__group--net">
             <h3 class="settings__cap"><i class="dot"></i><span data-i18n="set_net"></span></h3>

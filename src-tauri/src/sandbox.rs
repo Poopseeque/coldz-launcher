@@ -4,6 +4,8 @@
 //! With it set (any non-empty value; a folder that does not exist only means nothing is found there):
 //!   * the game's files come from the folder: `<folder>\CitizenFX\gta5_settings.xml` and `fivem.cfg` (gfx.rs,
 //!     texbudget.rs), FiveM's data `<folder>\FiveM\FiveM.app\data` (texfix.rs);
+//!   * 0.9.1: the GTA folder FiveM uses (README 7ы) is read from and written to `<folder>\FiveM\FiveM.app\CitizenFX.ini`;
+//!     the other copies of GTA 5 on this PC are not looked for;
 //!   * a FiveM process counts as running only with `COLDZ_SANDBOX_RUNNING=1` (the real processes are not looked at:
 //!     the developer's own FiveM may be open);
 //!   * «Играть» is dry: the graphics and the texture budget are written into the folder, FiveM is not started, nothing

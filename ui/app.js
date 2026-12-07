@@ -535,6 +535,67 @@
     renderGfx();
     $("btn-settings-close").focus();
     refreshGfx();
+    gtaStatus = null;
+    refreshGta();
+  }
+
+  // ------------------------------------------------------------ 0.9.1: the GTA folder FiveM uses (README 7ы)
+  // For players with two copies of GTA 5: «Настройки» shows the folder FiveM starts and changes it (the Windows dialog for
+  // GTA5.exe, or one click on another copy the launcher knows). Rust writes only `IVPath` of CitizenFX.ini, only while
+  // FiveM is closed (src-tauri/src/lib.rs set_gta_folder).
+  let gta = null;         // GtaFolder from Rust
+  let gtaStatus = null;   // { key, bad }
+  async function refreshGta() {
+    try { gta = await invoke("gta_folder"); } catch { gta = null; }
+    renderGta();
+  }
+  function renderGta() {
+    if ($("settings").hidden) return;
+    const g = gta || {};
+    const path = $("gta-path");
+    const state = $("gta-state");
+    path.hidden = !g.path;
+    if (g.path) path.textContent = g.path;
+    const stateKey = !g.fivem ? "gta_no_fivem" : !g.path ? "gta_folder_none" : !g.ok ? "gta_folder_missing" : null;
+    state.hidden = !stateKey;
+    if (stateKey) { state.textContent = t(stateKey); state.dataset.state = g.fivem && !g.path ? "" : "bad"; }
+    $("btn-gta-change").disabled = !g.fivem;
+    const others = g.fivem ? g.others || [] : [];
+    $("gta-others-row").hidden = others.length === 0;
+    const box = $("gta-others");
+    box.textContent = "";
+    for (const dir of others) {
+      const b = document.createElement("button");
+      b.className = "btn btn--sm";
+      b.textContent = dir;
+      b.onclick = () => changeGta(dir);
+      box.appendChild(b);
+    }
+    const st = $("gta-status");
+    st.hidden = !gtaStatus;
+    if (gtaStatus) { st.textContent = t(gtaStatus.key); st.dataset.state = gtaStatus.bad ? "bad" : "ok"; }
+  }
+  const GTA_ERRORS = { fivem_running: 1, no_fivem: 1, not_gta: 1, gta_enhanced: 1, chars: 1, read_only: 1, save_failed: 1 };
+  // dir: one of the other copies; null: the Windows dialog. Returns GtaFolder after a change, null otherwise.
+  async function changeGta(dir) {
+    const btn = $("btn-gta-change");
+    btn.disabled = true;
+    let res = null;
+    const before = gta && gta.path;
+    try {
+      res = await invoke("set_gta_folder", { dir: dir || null, title: t("gta_pick_title") });
+      if (res) {
+        gta = res;
+        gtaStatus = { key: before && res.path && before.toLowerCase() === res.path.toLowerCase() ? "gta_same" : "gta_changed", bad: false };
+      }
+    } catch (err) {
+      const code = err === "no_fivem" ? "gta_no_fivem" : "gta_err_" + (GTA_ERRORS[err] ? err : "save_failed");
+      gtaStatus = { key: code, bad: true };
+    } finally {
+      btn.disabled = false;
+    }
+    renderGta();
+    return res;
   }
   function renderSettings() {
     if ($("settings").hidden) return;
@@ -925,10 +986,11 @@
   // Three screens: GTA 5 found or not; FiveM found or «Скачать FiveM» (fivem.net) / «Указать FiveM.exe»; the connection
   // checked (the usual check_network) → «Играть». By itself once, for a launcher that never pressed «Играть»
   // (src-tauri/src/lib.rs wizard_info.first); again from «Настройки». Closed or gone through: settings.json wizardDone.
-  const wiz = { step: 1, info: null, net: null, checking: false };
+  const wiz = { step: 1, info: null, net: null, checking: false, gtaError: null };
   async function openWizard() {
     wiz.step = 1;
     wiz.net = null;
+    wiz.gtaError = null;
     $("wizard").hidden = false;
     try { wiz.info = await invoke("wizard_info"); } catch { wiz.info = null; }
     renderWizard();
@@ -954,9 +1016,11 @@
     text.dataset.state = "";
     if (wiz.step === 1) {
       $("wizard-title").textContent = t("wizard_gta_title");
-      text.textContent = t(i.gta ? "wizard_gta_ok" : "wizard_gta_no");
-      text.dataset.state = i.gta ? "ok" : "";
+      text.textContent = wiz.gtaError ? t(wiz.gtaError) : t(i.gta ? "wizard_gta_ok" : "wizard_gta_no");
+      text.dataset.state = wiz.gtaError ? "bad" : i.gta ? "ok" : "";
       if (i.gta) { path.hidden = false; path.textContent = i.gta; }
+      // 0.9.1: two copies of GTA 5: which one FiveM starts (only when FiveM is found: the folder is FiveM's setting)
+      if (fv.installed) { x1.hidden = false; x1.textContent = t("wizard_gta_change"); }
       next.textContent = t("wizard_next");
     } else if (wiz.step === 2) {
       $("wizard-title").textContent = t("wizard_fivem_title");
@@ -999,6 +1063,7 @@
     }
     if (wiz.step < 3) {
       wiz.step += 1;
+      wiz.gtaError = null;
       renderWizard();
       if (wiz.step === 3) wizardCheck();
       return;
@@ -1007,6 +1072,13 @@
     play();
   }
   async function wizardExtra(which) {
+    if (wiz.step === 1 && which === 1) {
+      const res = await changeGta(null);
+      wiz.gtaError = res ? null : gtaStatus && gtaStatus.bad ? gtaStatus.key : null;
+      if (res && res.path) wiz.info = Object.assign({}, wiz.info, { gta: res.path });
+      renderWizard();
+      return;
+    }
     if (wiz.step === 2 && which === 1) return openExternal((cfg && cfg.fivemDownloadUrl) || "https://fivem.net/");
     if (wiz.step === 2 && which === 2) {
       try {
@@ -1906,6 +1978,8 @@
     $("btn-copy").onclick = copyAddress;
     $("btn-recheck").onclick = refreshFivem;
     $("btn-pick-fivem").onclick = pickFivem;
+    // 0.9.1: the GTA folder FiveM uses
+    $("btn-gta-change").onclick = () => changeGta(null);
     // 0.9.0: the first-run wizard
     $("btn-wizard-next").onclick = wizardNext;
     $("btn-wizard-extra").onclick = () => wizardExtra(1);
@@ -2051,6 +2125,7 @@
     if (q.get("still") === "1") document.documentElement.classList.add("still");
     let netCalls = 0;
     let signinOn = q.get("route") === "on";
+    let gtaMock = null;   // 0.9.1: the folder chosen in this preview
     const card = q.get("card");
     if (card === "play" || card === "check") {
       setTimeout(() => document.getElementById(card === "play" ? "play" : "btn-net").click(), 1500);
@@ -2260,6 +2335,18 @@
         if (q.get("pick") === "wrong") throw "not_fivem";
         if (q.get("pick") === "ok") return { installed: true, path: "D:\\Games\\FiveM\\FiveM.exe", foundBy: "manual" };
         return null;
+      }
+      // 0.9.1: ?gta=none|missing|nofivem — the GTA folder in «Настройки»; &gtaerr=<code> — the change fails with it
+      if (cmd === "gta_folder" || cmd === "set_gta_folder") {
+        const g = q.get("gta");
+        const all = ["E:\\SteamLibrary\\steamapps\\common\\Grand Theft Auto V", "D:\\Rockstar Games\\Grand Theft Auto V"];
+        if (cmd === "set_gta_folder") {
+          await new Promise((r) => setTimeout(r, 300));
+          if (q.get("gtaerr")) throw q.get("gtaerr");
+          gtaMock = (args && args.dir) || "C:\\Games\\GTA V";
+        }
+        const path = g === "none" && !gtaMock ? null : gtaMock || all[0];
+        return { fivem: g !== "nofivem", path, ok: g !== "missing" || !!gtaMock, others: all.filter((d) => d !== path) };
       }
       // 0.5.0: ?hint=fixup|low_disk|two_gta|onedrive|slow_disk|crash — the line after a FiveM crash; &card=report —
       // the support report card, &card=settings — the settings card
