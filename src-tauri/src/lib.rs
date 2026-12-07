@@ -34,6 +34,7 @@ mod fivem;
 mod gamebuild;
 mod gfx;
 mod hosts;
+mod launchapi;
 mod localcode;
 mod netcheck;
 mod nick;
@@ -1358,6 +1359,25 @@ struct ServerInfo {
     event: Option<String>,
     /// Seconds until it starts, by the server clock; None with no event or one whose time has come.
     event_in: Option<i64>,
+    /// 0.9.0 (README 7ч): a line from the server under the status («Техработы до 18:00»), set by `znotice` or from F10
+    /// (winter-server z_menu server/launcherapi.lua), from `/z_menu/online` `notice = {text, until}`. None: none or gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<String>,
+    /// Seconds the line still lives, by the server clock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice_left: Option<i64>,
+}
+
+/// 0.9.0: the server's line: text without control characters, up to 120 characters, still alive by the server clock.
+fn parse_notice(v: &serde_json::Value, now: i64) -> (Option<String>, Option<i64>) {
+    let Some(n) = v.get("notice") else { return (None, None) };
+    let text: String = n.get("text").and_then(|t| t.as_str()).unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(120).collect();
+    let text = text.trim().to_string();
+    let until = n.get("until").and_then(|u| u.as_i64()).unwrap_or(0);
+    if text.is_empty() || until <= now {
+        return (None, None);
+    }
+    (Some(text), Some(until - now))
 }
 
 /// `/z_menu/online` (winter-server z_menu server/online.lua): { now, restartAt, ... }; 0.5.3 reads only the restart.
@@ -1367,8 +1387,11 @@ fn parse_online(v: &serde_json::Value) -> Option<ServerInfo> {
     }
     let now = v.get("now").and_then(|n| n.as_i64())?;
     let restart = v.get("restartAt").and_then(|r| r.as_i64()).unwrap_or(0);
+    let (notice, notice_left) = parse_notice(v, now);
     Some(ServerInfo {
         restart_in: (restart > now).then_some(restart - now),
+        notice,
+        notice_left,
         ..ServerInfo::default()
     })
 }
@@ -2249,6 +2272,57 @@ async fn anticheat_base() -> Option<String> {
     anticheat_base_of(&nick_endpoint(&parse_address(&address)).await?)
 }
 
+/// 0.9.0 (launchapi.rs): `http://<host>:<port><path>` of the server in use (the chosen route), like the nick.
+async fn menu_url(path: &str) -> Option<String> {
+    let nick_url = nick_endpoint(&parse_address(&route_address()?)).await?;
+    nick_url.strip_suffix(nick::ENDPOINT_PATH).map(|b| format!("{b}{path}"))
+}
+
+fn launcher_id_of(app: &AppHandle) -> String {
+    settings_path(app).map(|p| nick::load(&p).launcher_id).unwrap_or_default()
+}
+
+/// 0.9.0 (launchapi.rs, README 7ф): after «Играть», one record of how it went: the route, the connection helper, the
+/// sign-in route, the window language, ok or why not. No nick, no PC name; nothing in a test run (sandbox.rs).
+#[tauri::command]
+fn launch_report(app: AppHandle, lang: String, fail: Option<String>) {
+    if sandbox::on() {
+        return;
+    }
+    let reserve = valid_route().is_some_and(|r| r.kind == "reserve");
+    let zapret = netfix_status_now(&app).active;
+    let tunnel = signin_status_now().active;
+    let body = launchapi::launch_body(&launcher_id_of(&app), netcheck::unix_now(), reserve, zapret, tunnel, &lang, fail.as_deref());
+    tauri::async_runtime::spawn(async move {
+        if let Some(url) = menu_url(launchapi::LAUNCH_PATH).await {
+            let _ = launchapi::post_json(&http(), &url, &body).await;
+        }
+    });
+}
+
+/// 0.9.0: the line under «Играть»: the queue when the server is full, else who of the clan plays now (README 7х).
+#[derive(Serialize, Default, Debug, Clone, PartialEq)]
+struct PlayLines {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    queue: Option<launchapi::Queue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clan: Option<launchapi::Clan>,
+}
+
+#[tauri::command]
+async fn play_lines(app: AppHandle) -> PlayLines {
+    if sandbox::on() {
+        return PlayLines::default();
+    }
+    let body = serde_json::json!({ "launcher": launcher_id_of(&app) });
+    let (Some(q_url), Some(c_url)) = (menu_url(launchapi::QUEUE_PATH).await, menu_url(launchapi::CLAN_PATH).await) else {
+        return PlayLines::default();
+    };
+    let client = http();
+    let (q, c) = tokio::join!(launchapi::post_json(&client, &q_url, &body), launchapi::post_json(&client, &c_url, &body));
+    PlayLines { queue: q.as_ref().and_then(launchapi::parse_queue), clan: c.as_ref().and_then(launchapi::parse_clan) }
+}
+
 /// `POST <url> {"nick", "launcher"}` and what the server said.
 async fn post_nick(url: &str, wanted: &str, launcher_id: &str) -> nick::NickResult {
     let body = serde_json::json!({ "nick": wanted, "launcher": launcher_id });
@@ -3047,6 +3121,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
+            launch_report,
+            play_lines,
             detect_fivem,
             pick_fivem,
             choose_route,
@@ -3740,6 +3816,16 @@ mod tests {
         assert_eq!(parse_online(&serde_json::json!({ "ok": false })), None);
         // FXServer 404 body and the like
         assert_eq!(parse_online(&serde_json::json!({ "error": "not found" })), None);
+        // 0.9.0: the server's line under the status, alive by the server clock, no control characters
+        let n = parse_online(&serde_json::json!({ "ok": true, "now": 100, "notice": { "text": " Техработы
+до 18:00 ", "until": 700 } })).unwrap();
+        assert_eq!((n.notice.as_deref(), n.notice_left), (Some("Техработы до 18:00"), Some(600)));
+        assert_eq!(serde_json::to_value(&n).unwrap()["noticeLeft"], 600);
+        assert_eq!(parse_online(&serde_json::json!({ "ok": true, "now": 100, "notice": { "text": "x", "until": 100 } })).unwrap().notice, None);
+        assert_eq!(parse_online(&serde_json::json!({ "ok": true, "now": 100, "notice": { "text": "", "until": 900 } })).unwrap().notice, None);
+        assert!(serde_json::to_value(parse_online(&serde_json::json!({ "ok": true, "now": 1 })).unwrap()).unwrap().get("notice").is_none());
+        let long = parse_online(&serde_json::json!({ "ok": true, "now": 1, "notice": { "text": "щ".repeat(300), "until": 99 } })).unwrap();
+        assert_eq!(long.notice.unwrap().chars().count(), 120);
         // the older server: /info.json vars (FXServer gives every var as a string)
         let info = serde_json::json!({ "vars": { "coldz_restart_at": "1000120", "sv_maxClients": "48" } });
         assert_eq!(parse_info_restart(&info, 1_000_000), Some(120));

@@ -17,6 +17,23 @@
 - PT-BR: O servidor reconhece que o launcher é seu mesmo quando você joga por um servidor reserva.
 - Код сеанса для привязки не по IP: `localcode.rs` (127.0.0.1:41730-41732, `/coldz/session`), `code` в ответах
   античита. README 7у. «Требовать лаунчер» подготовлен, не включён.
+- Когда сервер полон, под «Играть» видно место в очереди и примерное ожидание; у подписчиков очередь без ожидания.
+- EN: When the server is full, «Play» shows your place in the queue and the rough wait; subscribers queue without waiting.
+- ES: Cuando el servidor está lleno, bajo «Jugar» se ve tu lugar en la cola y la espera aproximada; los suscriptores no esperan.
+- PT-BR: Quando o servidor está cheio, abaixo de «Jogar» aparece seu lugar na fila e a espera aproximada; assinantes não esperam.
+- Под «Играть» видно, кто из твоего клана сейчас в игре.
+- EN: Under «Play» you see who of your clan is playing now.
+- ES: Bajo «Jugar» ves quién de tu clan está jugando ahora.
+- PT-BR: Abaixo de «Jogar» você vê quem do seu clã está jogando agora.
+- Под состоянием сервера появляется строка от сервера: техработы, перезапуск.
+- EN: A line from the server under its status: maintenance, restart.
+- ES: Una línea del servidor bajo su estado: mantenimiento, reinicio.
+- PT-BR: Uma linha do servidor abaixo do status: manutenção, reinício.
+- Лаунчер сообщает серверу статистику запусков без ника и имени компьютера (описано в «Настройках»).
+- EN: The launcher sends the server launch statistics without your nick or PC name (described in Settings).
+- ES: El lanzador envía al servidor estadísticas de inicio sin tu apodo ni el nombre del PC (descrito en Ajustes).
+- PT-BR: O launcher envia ao servidor estatísticas de início sem seu apelido nem o nome do PC (descrito em Configurações).
+- `launchapi.rs` (`launch_report`, `play_lines`), `ServerInfo.notice`; README 7ф, 7х, 7ч.
 - В 0.9.0 входит и 0.8.2 (не выходила): нет строки «FiveM недавно вылетал».
 
 ## 0.8.2 (не выпущено, входит в 0.9.0)

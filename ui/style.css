@@ -149,6 +149,7 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #status-text { color: #fff; font-weight: 500; }
 .status__route { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status__restart { color: var(--pink); }
+.status__notice { color: var(--amber); }
 .status .dot { background: var(--dim); box-shadow: none; }
 .status[data-state=online] .dot { background: var(--green); box-shadow: 0 0 10px rgba(143, 227, 176, .6); }
 .status[data-state=online] .dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid rgba(143, 227, 176, .55); animation: ping 2.6s ease-out infinite; }
@@ -393,6 +394,10 @@ body:not([data-tab=home]) .vignette { background: linear-gradient(90deg, rgba(5,
 .acts { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; gap: 22px; margin-top: 18px; margin-bottom: auto; }
 .acts__go { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .acts .play { width: 100%; }
+/* 0.9.0: очередь или клан под «Играть»: одна строка, не раздвигает окно */
+.play__line { margin: -4px 0 -2px; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.play__line[data-kind=queue] { color: var(--amber); }
+.play__line[data-kind=clan] { color: var(--green); }
 .acts .preset { min-width: 0; }
 .acts .preset__seg { align-self: flex-start; max-width: 100%; }
 .acts .preset__text { min-height: 2.8em; font-size: 12px; }

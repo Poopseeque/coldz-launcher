@@ -84,6 +84,7 @@
     renderTexfix();
     renderRestart();
     renderWorld();
+    renderPlayLine();
     renderTiles();
     renderUpdate();
     if (cfg) renderLinks();   // 20.11: Instagram button follows the window language
@@ -365,12 +366,21 @@
     const left = serverInfo.restartIn - (Date.now() - serverInfo.at) / 1000;
     return left > -60 ? left : null;
   }
+  // 0.9.0 (README 7ч): the server's line («Техработы до 18:00», znotice or F10), while it lives. The same place as the
+  // restart: one line, not two. A restart within the hour wins (it counts down to the minute); the line is then the hint
+  function noticeText() {
+    if (!serverInfo || !serverInfo.notice || serverInfo.noticeLeft == null) return "";
+    return serverInfo.noticeLeft - (Date.now() - serverInfo.at) / 1000 > 0 ? serverInfo.notice : "";
+  }
   function renderRestart() {
     const left = restartLeft();
     const shown = left != null && left <= 3600;
+    const notice = noticeText();
     const line = $("restart-text");
-    line.hidden = !shown;
-    if (shown) line.textContent = left < 60 ? t("restart_now") : t("restart_in", { n: Math.ceil(left / 60) });
+    line.hidden = !shown && !notice;
+    line.textContent = shown ? (left < 60 ? t("restart_now") : t("restart_in", { n: Math.ceil(left / 60) })) : notice;
+    line.title = notice;
+    line.classList.toggle("status__notice", !shown && !!notice);
     if (!$("restart").hidden) {
       $("restart-card-text").textContent = left != null && left < 60 ? t("restart_text_now") : t("restart_text", { n: Math.max(1, Math.ceil((left || 0) / 60)) });
     }
@@ -382,6 +392,35 @@
     } catch { serverInfo = null; }
     renderRestart();
     renderWorld();
+    refreshPlayLine();
+  }
+
+  // 0.9.0 (src-tauri/src/launchapi.rs, README 7х): one line under «Играть»: the queue when the server is full («Вы 8-й в
+  // очереди, ~4 мин»; a subscriber: «очередь без ожидания»), else who of the clan plays now. Nothing known: no line
+  let playLines = null;
+  async function refreshPlayLine() {
+    try { playLines = await invoke("play_lines"); } catch { playLines = null; }
+    renderPlayLine();
+  }
+  function renderPlayLine() {
+    const line = $("play-line");
+    const qd = playLines && playLines.queue;
+    const cl = playLines && playLines.clan;
+    let text = "";
+    let kind = "";
+    if (qd) {
+      kind = "queue";
+      if (qd.priority) text = qd.position ? t("queue_priority_pos", { n: qd.position }) : t("queue_priority");
+      else if (qd.position) text = qd.minutes ? t("queue_pos", { n: qd.position, m: qd.minutes }) : t("queue_pos_nomin", { n: qd.position });
+      else text = t("queue_full");
+    } else if (cl && cl.online && cl.online.length) {
+      kind = "clan";
+      text = t("clan_online", { names: cl.online.join(", ") });
+    }
+    line.hidden = !text;
+    line.textContent = text;
+    line.title = cl && kind === "clan" ? cl.name + ": " + cl.online.join(", ") : text;
+    line.dataset.kind = kind;
   }
 
   // 0.8.0: the weather and the next event in the status line (server_info: /info.json vars of z_menu worldinfo.lua). The words
@@ -1164,6 +1203,9 @@
     }, ms);
     btn.disabled = true;
     btn.classList.add("is-busy");
+    // 0.9.0 (src-tauri/src/launchapi.rs, README 7ф): one record per «Играть» for the server's statistics: ok, or the key of
+    // why not. No nick, no PC name; a test run sends nothing
+    const sendLaunch = (fail) => { invoke("launch_report", { lang, fail: fail || null }).catch(() => {}); };
     // 0.6.0) The help with the connection, when it is on in «Настройки» and not running yet: before the check, so the check
     // already goes through it. Whatever happens, «Играть» goes on.
     let netfixError = null;
@@ -1194,6 +1236,7 @@
     let [nickOk, netRes, build] = await Promise.all([without ? true : sendNick(checked.nick), netCheck, buildAsk]);
     renderNick();
     if (!nickOk) {
+      sendLaunch("nick");
       release(0);
       $("nick").focus();
       return;
@@ -1222,6 +1265,7 @@
     }
     // FiveM would hang or fail, and the launcher cannot help it: say whose problem it is (one button, «Играть без этого»).
     if (netStops(netRes)) {
+      sendLaunch("net");
       release(0);
       openNet(true);
       return;
@@ -1233,6 +1277,7 @@
       label.textContent = t("via_button");
       const error = await connectVia();
       if (error) {
+        sendLaunch("net");
         release(0);
         openNet(true, error);
         return;
@@ -1246,6 +1291,7 @@
     if (build && build.storage && !(opts && opts.skipStorage)) {
       label.textContent = t("storage_button");
       if (!(await downloadStorage(build.storage))) {
+        sendLaunch("cancelled");
         release(0);
         return;
       }
@@ -1256,6 +1302,7 @@
     let holdMs = 4000;  // after a real start: guard against double clicks while FiveM is starting
     try {
       const res = await invoke("play");
+      sendLaunch(null);
       const action = (res && res.action) || "launched";
       // 0.7.6: the launcher has just raised FiveM's texture budget for the graphics card: one more sentence, a little longer
       const budget = res && res.budget ? t("launched_budget", { p: res.budget.percent, g: res.budget.vramGb }) : null;
@@ -1280,6 +1327,7 @@
         setTimeout(minimizeWindow, via || helped || keep ? 6000 : netfixError || extra ? 9000 : 2500);
       }
     } catch (err) {
+      sendLaunch(typeof err === "string" ? err : "other");
       if (err === "fivem_missing") {
         fivemInstalled = false;
         renderFivem();
@@ -2193,11 +2241,26 @@
       if (cmd === "server_info") {
         const m = q.get("restart");
         const restartIn = m != null ? Number(m) * 60 - 20 : null;
+        // 0.9.0: ?notice=<text> — the server's line under the status (znotice, F10)
+        const n = q.get("notice");
+        const notice = n ? { notice: n, noticeLeft: 3600 } : {};
         const w = q.get("world");
-        if (w === "0") return { restartIn };
-        if (w === "day") return { restartIn, temp: -7, hour: 13, night: false, weather: "CLEAR" };
-        return { restartIn, temp: -24, hour: 23, night: true, weather: "BLIZZARD", event: "crash", eventIn: 12 * 60 - 5 };
+        if (w === "0") return { restartIn, ...notice };
+        if (w === "day") return { restartIn, temp: -7, hour: 13, night: false, weather: "CLEAR", ...notice };
+        return { restartIn, temp: -24, hour: 23, night: true, weather: "BLIZZARD", event: "crash", eventIn: 12 * 60 - 5, ...notice };
       }
+      // 0.9.0: ?queue=8,4 (place, minutes) | sub | full — the server is full; ?clan=Лёд,Иней — the clan online
+      if (cmd === "play_lines") {
+        const out = {};
+        const qq = q.get("queue");
+        if (qq === "sub") out.queue = { position: 2, minutes: 1, priority: true, full: true };
+        else if (qq === "full") out.queue = { priority: false, full: true };
+        else if (qq) { const [n, mm] = qq.split(",").map(Number); out.queue = { position: n || 8, minutes: mm || null, priority: false, full: true }; }
+        const cl = q.get("clan");
+        if (cl) out.clan = { name: "Север", online: cl.split(",") };
+        return out;
+      }
+      if (cmd === "launch_report") return null;
       if (cmd === "crash_hint") {
         const key = q.get("hint");
         if (!key) return null;

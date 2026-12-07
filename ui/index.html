@@ -56,7 +56,8 @@
             <span id="status-text" data-i18n="checking"></span>
             <!-- 0.3.5: маршрут к серверу (src-tauri/src/route.rs): «Подключение: основной сервер» / «запасной сервер» -->
             <small class="status__route" id="route-text" hidden></small>
-            <!-- 0.5.0: «Перезапуск через N мин» (сервер: z_menu /z_menu/online, vars.coldz_restart_at) -->
+            <!-- 0.5.0: «Перезапуск через N мин» (сервер: z_menu /z_menu/online, vars.coldz_restart_at); 0.9.0: и строка от
+                 сервера («Техработы до 18:00», notice в /z_menu/online) в том же месте -->
             <small class="status__route status__restart" id="restart-text" hidden></small>
           </span>
         </div>
@@ -95,6 +96,8 @@
           <button class="play" id="play" disabled>
             <span class="play__icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="play__text" data-i18n="play"></span>
           </button>
+          <!-- 0.9.0: очередь, когда сервер полон, или кто из клана в игре (src-tauri/src/launchapi.rs, z_menu /queue, /clan) -->
+          <p class="play__line" id="play-line" hidden></p>
           <!-- Ник на сервере (13.11): уходит серверу по «Играть» (src-tauri/src/nick.rs), пусто — ник из FiveM -->
           <div class="nick" id="nick-box">
             <div class="nick__row">
@@ -364,6 +367,8 @@
             <p class="dialog__hint" id="netfix-state" hidden></p>
             <!-- 0.9.0: античит лаунчера (src-tauri/src/anticheat.rs): что смотрит и что уходит серверу -->
             <p class="dialog__hint" data-i18n="ac_note"></p>
+            <!-- 0.9.0: что уходит серверу по «Играть» (src-tauri/src/launchapi.rs, README 7ф) -->
+            <p class="dialog__hint" data-i18n="stats_note"></p>
           </section>
           <!-- 0.5.0: свернуть в трей по желанию (src-tauri/src/lib.rs set_tray) -->
           <section class="settings__group settings__group--win">
