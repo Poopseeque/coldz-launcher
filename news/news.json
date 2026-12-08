@@ -40,6 +40,15 @@
         ]
       },
       {
+        "id": "cnl",
+        "check": [
+          "https://cnl.cfx-services.net/"
+        ],
+        "hosts": [
+          "cnl.cfx-services.net"
+        ]
+      },
+      {
         "id": "cfx",
         "check": [],
         "hosts": [
@@ -59,7 +68,6 @@
           "servers-live.fivem.net",
           "changelogs-live.fivem.net",
           "crash-ingress.fivem.net",
-          "cnl.cfx-services.net",
           "sentry.fivem.net",
           "mirrors.fivem.net",
           "keymaster.fivem.net",
@@ -1096,5 +1104,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-08T01:18:39Z"
+  "signedAt": "2026-12-08T02:11:49Z"
 }

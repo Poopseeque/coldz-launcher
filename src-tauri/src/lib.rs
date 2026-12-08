@@ -3879,7 +3879,9 @@ mod tests {
             assert!(off.hosts.iter().all(|h| !signin::all_hosts(&cleaned).contains(h)), "{} is off, its names stay out", off.id);
         }
         assert!(!cleaned.groups.is_empty(), "at least one group goes through the relay");
-        assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
+        // 8.12: only cnl.cfx-services.net of Cfx.re goes through the relay (adhesive closes the game when its long connection
+        // dies); its group comes before the switched-off cfx: `clean` counts the names of a dropped group against the cap too
+        assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cnl", "cfx"]);
         assert!(signin::all_hosts(&setup).len() <= signin::MAX_HOSTS);
         // 8.12: more than 40 names; a launcher before 0.9.2 takes the first 40 in group order: the check hosts must be among them
         let first: Vec<String> = signin::all_hosts(&setup).into_iter().take(40).collect();
@@ -3894,7 +3896,12 @@ mod tests {
         let raw: Vec<&str> = built_in.tunnels.iter().filter(|t| t.sha256.is_empty()).map(|t| t.address.as_str()).collect();
         assert_eq!(raw, ["92.118.11.80:8442"]);
         assert!(built_in.tunnels.last().unwrap().sha256.is_empty(), "the raw entrance is the last resort");
-        assert_eq!(signin::all_hosts(&built_in), signin::all_hosts(&setup), "the built-in names are those of news.json");
+        // 8.12: the same names, the groups may differ (news.json moves names between groups faster than a release)
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        assert_eq!(sorted(signin::all_hosts(&built_in)), sorted(signin::all_hosts(&setup)), "the built-in names are those of news.json");
     }
 
     /// 0.5.7: what the elevated copy accepts on its command line (the rest: hosts.rs).
