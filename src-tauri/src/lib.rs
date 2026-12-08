@@ -3869,7 +3869,16 @@ mod tests {
     fn news_signin_is_taken_whole() {
         let news: serde_json::Value = serde_json::from_str(include_str!("../../news/news.json")).unwrap();
         let setup: signin::Setup = serde_json::from_value(news["signin"].clone()).unwrap();
-        assert_eq!(signin::clean(&setup), setup, "nothing in news.json signin is dropped");
+        // 8.12: a group can be switched off in news.json by `"check": []` (cfx: a player behind an allow-list gets Cfx.re
+        // straight, but through the relay FiveM's TLS to lambda and gss waited two minutes). Every launcher since 0.4.0
+        // drops a group without checks in `clean`: none of its names reaches the hosts file. Nothing else is dropped.
+        let on: Vec<signin::Group> = setup.groups.iter().filter(|g| !g.check.is_empty()).cloned().collect();
+        let cleaned = signin::clean(&setup);
+        assert_eq!((&cleaned.groups, &cleaned.tunnels), (&on, &setup.tunnels), "nothing else in news.json signin is dropped");
+        for off in setup.groups.iter().filter(|g| g.check.is_empty()) {
+            assert!(off.hosts.iter().all(|h| !signin::all_hosts(&cleaned).contains(h)), "{} is off, its names stay out", off.id);
+        }
+        assert!(!cleaned.groups.is_empty(), "at least one group goes through the relay");
         assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
         assert!(signin::all_hosts(&setup).len() <= signin::MAX_HOSTS);
         // 8.12: more than 40 names; a launcher before 0.9.2 takes the first 40 in group order: the check hosts must be among them

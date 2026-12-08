@@ -41,11 +41,7 @@
       },
       {
         "id": "cfx",
-        "check": [
-          "https://lambda.fivem.net/",
-          "https://policy-live.fivem.net/",
-          "https://runtime.fivem.net/doc/natives.json"
-        ],
+        "check": [],
         "hosts": [
           "lambda.fivem.net",
           "policy-live.fivem.net",
@@ -1100,5 +1096,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-08T00:38:19Z"
+  "signedAt": "2026-12-08T01:18:39Z"
 }
