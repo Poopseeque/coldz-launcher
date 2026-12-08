@@ -62,7 +62,17 @@
           "idms.fivem.net",
           "servers-live.fivem.net",
           "changelogs-live.fivem.net",
-          "crash-ingress.fivem.net"
+          "crash-ingress.fivem.net",
+          "cnl.cfx-services.net",
+          "sentry.fivem.net",
+          "mirrors.fivem.net",
+          "keymaster.fivem.net",
+          "portal.cfx.re",
+          "fivem.net",
+          "www.fivem.net",
+          "docs.fivem.net",
+          "tm-gta5-prod.ros.rockstargames.com",
+          "ugc-gta5-prod.ros.rockstargames.com"
         ]
       }
     ],
@@ -1090,5 +1100,5 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-07T23:49:43Z"
+  "signedAt": "2026-12-08T00:38:19Z"
 }

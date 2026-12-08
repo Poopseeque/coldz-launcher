@@ -3871,7 +3871,13 @@ mod tests {
         let setup: signin::Setup = serde_json::from_value(news["signin"].clone()).unwrap();
         assert_eq!(signin::clean(&setup), setup, "nothing in news.json signin is dropped");
         assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
-        assert!(signin::all_hosts(&setup).len() <= 40, "a launcher before 0.9.2 takes only 40 names");
+        assert!(signin::all_hosts(&setup).len() <= signin::MAX_HOSTS);
+        // 8.12: more than 40 names; a launcher before 0.9.2 takes the first 40 in group order: the check hosts must be among them
+        let first: Vec<String> = signin::all_hosts(&setup).into_iter().take(40).collect();
+        for c in setup.groups.iter().flat_map(|g| g.check.iter()) {
+            let host = reqwest::Url::parse(c).unwrap().host_str().unwrap().to_string();
+            assert!(first.contains(&host), "{host} is past the first 40 names");
+        }
         assert_eq!(checks_to_ask(&setup, Some(&signin::all_hosts(&setup))).len(), checks_to_ask(&setup, None).len());
         assert_eq!(setup.tunnels[0].address, "92.118.11.80:8443");
         let built_in = config().signin.clone();
