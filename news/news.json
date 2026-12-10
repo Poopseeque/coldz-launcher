@@ -9,7 +9,7 @@
       {
         "id": "rockstar",
         "check": [
-          "https://scui.rockstargames.com/",
+          "https://signin.rockstargames.com/",
           "https://rgl-prod.ros.rockstargames.com/",
           "https://prod.ros.rockstargames.com/"
         ],
@@ -1192,7 +1192,7 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-10T16:50:23Z",
+  "signedAt": "2026-12-10T23:03:54Z",
   "netfix": {
     "hosts": [
       "7tv.app",
