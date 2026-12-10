@@ -3,7 +3,7 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## Не выпущено (ветка feat/launcher-trapretry, 10.12.2026)
+## 0.9.3 (10.12.2026)
 
 - Если FiveM вылетает при загрузке с ошибкой «Early-exit trap», лаунчер сам закрывает окно ошибки и заходит снова (до 3 раз подряд). Это сбой самого FiveM: со второй-третьей попытки обычно пускает.
 - EN: If FiveM crashes while loading with "Early-exit trap", the launcher closes the error window and joins again by itself (up to 3 times in a row). It is a FiveM glitch: it usually gets in on the 2nd or 3rd try.
