@@ -3,6 +3,23 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.4 (10.12.2026)
+
+- Помощь со связью обходит больше: свежий список сетей (на 9 тыс. больше) и те же сайты, что в zapret у игроков: YouTube, Google, Twitch-расширения и другие.
+- EN: Connection help now covers more: a fresh list of networks (9 thousand more) and the same sites players use in zapret: YouTube, Google, Twitch extensions and more.
+- ES: La ayuda de conexión ahora cubre más: una lista nueva de redes (9 mil más) y los mismos sitios que usan los jugadores en zapret: YouTube, Google, extensiones de Twitch y otros.
+- PT-BR: A ajuda de conexão agora cobre mais: uma lista nova de redes (9 mil a mais) e os mesmos sites que os jogadores usam no zapret: YouTube, Google, extensões da Twitch e outros.
+- Александр 10.12: «сайты те же самые, что у Фокса, пусть у нас больше запретов было». Foxs (помогал с рецептом
+  zapret 30.11) советует игрокам откат на 1.9.8b: Flowseal 2.0.0 (3.12) у них не работает. Лаунчер и так на 1.9.8b:
+  бинарники его архива совпали с `BINS` байт в байт; отличались только списки.
+- Сайты: 57 имён его `list-general`/`list-google` (кроме Cfx/FiveM, `FIVEM_EXCLUDE`, и вшитых `HOSTS`) — в
+  `news.json` → `netfix.hosts` (10.12, без выпуска, `scripts/news-netfix-hosts-1012.py`).
+- Сети: `src-tauri/lists/ipset-extra.txt` (9 459 сетей, из них 3 003 IPv6) — Flowseal main `.service/ipset-service.txt`
+  на 10.12 и `ipset-all.txt` Foxs (29.07), без того, что уже есть в `ipset-all.txt.backup` 1.9.8b. `zapret::write_lists`
+  дописывает их к `ipset-all.txt` при каждом включении помощи, без повторов (архив раскладывается один раз, поэтому
+  не в `unpack`). Было 30 995 сетей, стало 40 454. Тесты `ipset_extra_is_clean_and_big`, `prepare_takes_only_a_matching_archive`.
+- Не проверено вживую: обход YouTube/Google через нашу помощь на ПК из РФ.
+
 ## 0.9.3 (10.12.2026)
 
 - Если FiveM вылетает при загрузке с ошибкой «Early-exit trap», лаунчер сам закрывает окно ошибки и заходит снова (до 3 раз подряд). Это сбой самого FiveM: со второй-третьей попытки обычно пускает.

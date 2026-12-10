@@ -918,6 +918,8 @@ Filter → TCP, запуск `general (ALT).bat`. Второй игрок при
    у тега 1.9.8b: совпали байт в байт.
 2. Свои списки: `hosts.txt` — `zapret::HOSTS` (Cfx.re, FiveM, Rockstar, их akamaized) + `news.json` → `netfix.hosts`; в
    `ipset-exclude.txt` дописываются IP сервера COLDZ, запасных серверов и релеев: игровое соединение winws не трогает.
+   0.9.4: к `ipset-all.txt` при каждом включении дописываются ещё 9 459 сетей (`src-tauri/lists/ipset-extra.txt`:
+   Flowseal main `ipset-service.txt` на 10.12 + список Foxs), и в `netfix.hosts` — 57 его сайтов (CHANGELOG 0.9.4).
 3. «Играть» с галочкой: сначала помощь со связью (строка «Скачиваем файлы…», потом «Windows спросит разрешение…»), затем
    проверка связи (уже через неё) и FiveM. Запрос Windows один: лаунчер запускает сам себя с `--coldz-net <папка>
    --coldz-watch <pid> <время> <имя>` (та же схема, что вход через сервер COLDZ, `hosts.rs`). Повышенная копия: сверяет

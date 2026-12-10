@@ -195,6 +195,17 @@ pub fn clean_list(raw: &[u8], kind: Kind) -> Option<String> {
     Some(out)
 }
 
+/// 0.9.4 (Александр 10.12: «те же самые, что у Фокса, пусть у нас больше запретов было»): сети сверх `ipset-all` выпуска
+/// 1.9.8b — Flowseal main `.service/ipset-service.txt` на 10.12.2026 и список игрока Foxs (его zapret 1.9.8b, 29.07),
+/// без тех, что уже есть в 1.9.8b. Вшиты в лаунчер: архив 1.9.8b раскладывается один раз, а этот список дописывается
+/// к `ipset-all.txt` при каждом включении помощи (`write_lists`). Обновить: новый файл `lists/ipset-extra.txt` и выпуск.
+const IPSET_EXTRA: &str = include_str!("../lists/ipset-extra.txt");
+
+/// Строки `IPSET_EXTRA` без комментариев и пустых; только то, что проходит `valid_net`.
+fn ipset_extra() -> impl Iterator<Item = &'static str> {
+    IPSET_EXTRA.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && valid_net(l))
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     ring::digest::digest(&ring::digest::SHA256, bytes).as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -333,9 +344,16 @@ pub fn write_lists(dir: &Path, extra_hosts: &[String], our_ips: &[std::net::IpAd
     }
     w("list-exclude.txt", exclude)?;
     let mut all = orig("ipset-all.txt")?;
-    for net in TELEGRAM_NETS {
-        all.push_str(net);
+    if !all.is_empty() && !all.ends_with('\n') {
         all.push('\n');
+    }
+    // 0.9.4: сети сверх ipset-all 1.9.8b (IPSET_EXTRA) и Telegram, без повторов
+    let mut seen: std::collections::HashSet<String> = all.lines().map(str::to_string).collect();
+    for net in TELEGRAM_NETS.iter().copied().chain(ipset_extra()) {
+        if seen.insert(net.to_string()) {
+            all.push_str(net);
+            all.push('\n');
+        }
     }
     w("ipset-all.txt", all)?;
     let mut ex = orig("ipset-exclude.txt")?;
@@ -723,6 +741,17 @@ mod tests {
     }
 
     #[test]
+    fn ipset_extra_is_clean_and_big() {
+        // каждая строка файла (кроме комментариев) — сеть, иначе повышенная копия не примет ipset-all
+        assert!(clean_list(IPSET_EXTRA.as_bytes(), Kind::Nets).is_some());
+        assert!(ipset_extra().count() > 9000);
+        // сервер COLDZ и сайт в общий список не попали (их и так исключает ipset-exclude)
+        for ip in ["92.118.11.28", "46.247.40.34"] {
+            assert!(!ipset_extra().any(|n| n == ip || n == format!("{ip}/32")));
+        }
+    }
+
+    #[test]
     fn prepare_takes_only_a_matching_archive() {
         let dir = tmp("prepare");
         let exe = b"MZ fake winws".as_slice();
@@ -761,6 +790,11 @@ mod tests {
         // 0.7.5: сети Telegram дописаны к полному ipset
         let all = std::fs::read_to_string(dir.join("ipset-all.txt")).unwrap();
         assert!(all.starts_with("23.192.0.0/11\n") && all.contains("149.154.160.0/20\n"));
+        // 0.9.4: вшитые сети дописаны, все строки годные, без повторов
+        assert!(all.lines().any(|l| l == "101.0.112.0/21"), "нет сети из ipset-extra");
+        assert!(all.lines().all(valid_net));
+        let uniq: std::collections::HashSet<&str> = all.lines().collect();
+        assert_eq!(uniq.len(), all.lines().count());
         // повышенная копия принимает эти файлы
         let files = verified_files(&dir, &bins).unwrap();
         assert_eq!(files.len(), 1 + LISTS.len());
