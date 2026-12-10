@@ -50,6 +50,7 @@ mod storage;
 mod support;
 mod texbudget;
 mod texfix;
+mod trapretry;
 mod tunnel;
 mod window;
 mod zapret;
@@ -1226,6 +1227,9 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
                 if let Some(log) = search_log_path(&app) {
                     fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
                 }
+                if action == "launched" {
+                    watch_trap(&app, &exe);
+                }
                 return Ok(PlayResult { action, build, budget, gfx, keep_open });
             }
             Err(why) => {
@@ -1243,6 +1247,9 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
         let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
         let explorer = std::path::Path::new(&windir).join("explorer.exe");
         if handler_ok && std::process::Command::new(&explorer).arg(&url).spawn().is_ok() {
+            if action == "launched" {
+                watch_trap(&app, &exe);
+            }
             return Ok(PlayResult { action, build, budget, gfx, keep_open });
         }
         // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
@@ -1269,6 +1276,56 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
             .map(|_| PlayResult { action, build, budget, gfx, keep_open })
             .map_err(|_| "launch_failed".to_string())
     }
+}
+
+/// FiveM's «Early-exit trap» after a start (trapretry.rs): FiveM closed, the window decides whether to press «Играть»
+/// again (app.js counts, at most trapretry::MAX_AUTO in a row).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TrapEvent {
+    /// `0x140001050` or `Early-exit trap`
+    signature: String,
+    /// FiveM processes closed / not closed (FiveM runs as administrator: the window cannot start it again)
+    closed: u32,
+    failed: u32,
+    max_auto: u32,
+}
+
+/// After «Играть» started FiveM (not when the link went into an open FiveM): watch the log of this start on its own
+/// thread; a trap there — close FiveM and tell the window (`fivem-trap`). A newer start stops the older watcher.
+fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
+    if sandbox::on() {
+        return;
+    }
+    let logs = support::app_dir(exe).join("logs");
+    let since = std::time::SystemTime::now();
+    let gen = trapretry::new_generation();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let alive = || running::state_of(&running::processes()).count > 0;
+        let Some(signature) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive) else { return };
+        if !trapretry::is_current(gen) {
+            return;
+        }
+        let (closed, failed) = running::close_matching(running::is_fivem);
+        // the processes are gone before «Играть» runs again (else it is «stuck»): up to 15 s
+        for _ in 0..30 {
+            if !alive() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        if let Ok(mut g) = last_launch().lock() {
+            *g = None;
+        }
+        if let Some(log) = search_log_path(&app) {
+            fivem::write_log(&log, "FiveM: «Early-exit trap» при загрузке (сбой FiveM), FiveM закрыт", &[
+                format!("подпись: {signature}"),
+                format!("закрыто процессов: {closed}, не закрыто: {failed}"),
+            ]);
+        }
+        let _ = app.emit("fivem-trap", TrapEvent { signature, closed, failed, max_auto: trapretry::MAX_AUTO });
+    });
 }
 
 /// 0.5.7: what «Играть» would do with FiveM now (running.rs): "launch" | "passed" (it is open) | "starting" | "stuck". The

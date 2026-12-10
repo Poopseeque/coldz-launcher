@@ -3,6 +3,27 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## Не выпущено (ветка feat/launcher-trapretry, 10.12.2026)
+
+- Если FiveM вылетает при загрузке с ошибкой «Early-exit trap», лаунчер сам закрывает окно ошибки и заходит снова (до 3 раз подряд). Это сбой самого FiveM: со второй-третьей попытки обычно пускает.
+- EN: If FiveM crashes while loading with "Early-exit trap", the launcher closes the error window and joins again by itself (up to 3 times in a row). It is a FiveM glitch: it usually gets in on the 2nd or 3rd try.
+- ES: Si FiveM se cierra al cargar con «Early-exit trap», el lanzador cierra la ventana de error y vuelve a entrar solo (hasta 3 veces seguidas). Es un fallo de FiveM: suele entrar al 2.º o 3.er intento.
+- PT-BR: Se o FiveM cair ao carregar com «Early-exit trap», o launcher fecha a janela de erro e entra de novo sozinho (até 3 vezes seguidas). É uma falha do FiveM: costuma entrar na 2ª ou 3ª tentativa.
+- Боевой сервер 10.12: «Early-exit trap» с 5.12 растёт (5, 12, 15, 24, 15, 21 в день, ~22 игрока за неделю, журнал
+  z_chat_leaves). Дампы трёх игроков и наш (локальный сервер, чистый Steam): главный поток игры прыгает на заглушку
+  `0x1400010xx` в обычной инициализации (CVehicleMetadataMgr, CExtraContentWrapper), защита FiveM закрывает игру; тот
+  же заход через минуту проходит. Гонка внутри FiveM, отчёт Cfx: E:/COLDZ-work/cfx_report_1012.
+- `trapretry.rs`: после «Играть», запустившего FiveM (не при передаче ссылки в открытый), поток 15 мин читает хвост лога
+  этого запуска (`FiveM.app\logs\CitizenFX_log_*.log`, новее запуска). «Early-exit trap» или `c0000005 at 0x140001000…
+  0x140001fff` (обычные вылеты с другими адресами не трогаем) → ждём «Process crash captured» (до 10 с), закрываем все
+  процессы FiveM, событие `fivem-trap`. Новый «Играть» останавливает прежнего сторожа. FiveM закрыт, игрок не ждал ловушки,
+  60 с без процессов — сторож уходит.
+- `ui/app.js onFivemTrap`: «Играть» снова через 3 с (`play({auto:true})`), до `MAX_AUTO` = 3 подряд с последнего
+  нажатия игрока; потом, или если FiveM не закрылся (запущен от администратора), строка и окно лаунчера наверх.
+  Тексты `trap_retry`, `trap_try`, `trap_gave_up`, `trap_close_failed` на 4 языках.
+- Не проверено вживую: настоящую ловушку вызвать нельзя, у нас она редкая. Проверены разбор строк, выбор лога и
+  сторож на файле (6 тестов), всё остальное — 211 тестов.
+
 ## 0.9.2 (8.12.2026)
 
 - Если игра закрывается через пару минут после входа: в «Настройках» галочка «Всегда входить через сервер COLDZ». Помощь со связью теперь только для Discord и Telegram и больше не мешает входу FiveM.

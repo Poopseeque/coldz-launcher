@@ -18,6 +18,9 @@
   let newsSource = "bundled";
   let fivemMessage = null;   // { key, until }
   let busy = false;
+  // 10.12.2026 (src-tauri/src/trapretry.rs): automatic «Играть» after FiveM's «Early-exit trap», counted since the last
+  // «Играть» the player pressed himself
+  let trapAuto = 0;
   let address = "";          // address in use ("" = not published yet)
   let route = null;          // 0.3.5: "main" | "reserve" | "none" | null (src-tauri/src/route.rs)
   let tab = "home";          // 0.8.0: the tabs of the title bar: home | news | rules | help | support
@@ -1125,6 +1128,31 @@
     setTimeout(renderFivem, ms + 50);
   }
 
+  // 10.12.2026: FiveM died with «Early-exit trap» while loading (a race inside FiveM itself, not COLDZ; the same player
+  // gets in on the 2nd or 3rd try). The launcher has closed it already (src-tauri/src/trapretry.rs): press «Играть» again,
+  // at most maxAuto times in a row; then, or when FiveM could not be closed, one line and the window comes up.
+  function onFivemTrap(p) {
+    const max = (p && p.maxAuto) || 3;
+    const bringUp = () => { appWindow.unminimize().catch(() => {}); appWindow.setFocus().catch(() => {}); };
+    if (!p || p.failed > 0) {
+      showFivemMessage("trap_close_failed", 120000, true);
+      bringUp();
+      return;
+    }
+    if (trapAuto >= max) {
+      showFivemMessage("trap_gave_up", 120000);
+      bringUp();
+      return;
+    }
+    trapAuto += 1;
+    showFivemMessage("trap_retry", 30000, false, null, t("trap_try", { n: trapAuto + 1, m: max + 1 }));
+    const go = (left) => {
+      if (!busy) play({ auto: true });
+      else if (left > 0) setTimeout(() => go(left - 1), 1000);
+    };
+    setTimeout(() => go(20), 3000);
+  }
+
   // «Close FiveM»: ends every FiveM process; [closed, failed] — failed: FiveM runs as administrator
   async function closeFivem() {
     const btn = $("btn-close-fivem");
@@ -1393,6 +1421,7 @@
 
   async function play(opts) {
     if (busy) return;
+    if (!(opts && opts.auto)) trapAuto = 0;
     // «Играть без этого» in the connection card: FiveM at once, nothing is checked; the nick already went to the server with
     // the first «Играть»
     const without = !!(opts && opts.without);
@@ -2112,6 +2141,7 @@
     T.event.listen("storage-progress", (e) => onStorageProgress(e.payload)).catch(() => {});
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
+    T.event.listen("fivem-trap", (e) => onFivemTrap(e.payload)).catch(() => {});
     setTimeout(netfixAtStart, 2500);
     // 0.8.0: the numbers of the tiles: the preset and the video memory at once, the PC check and the cache size a little later
     // (only reads; after the connection check, so the start is not slower)
