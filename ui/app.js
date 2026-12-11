@@ -1157,6 +1157,16 @@
     setTimeout(() => go(20), 3000);
   }
 
+  // 0.9.5 (11.12.2026, a player from Moscow: «через лаунчер не заходит и интерфейс не грузит»): FiveM's menu has been up a
+  // minute after «Играть» and the join has not started (src-tauri/src/trapretry.rs `Idle`). His empty server list is the
+  // list cut by the provider, the join does not need it: one line with F8 + connect, and the window comes up.
+  function onFivemIdle() {
+    if (busy || (fivemMessage && Date.now() < fivemMessage.until)) return;
+    showFivemMessage("idle_join", 180000);
+    appWindow.unminimize().catch(() => {});
+    appWindow.setFocus().catch(() => {});
+  }
+
   // «Close FiveM»: ends every FiveM process; [closed, failed] — failed: FiveM runs as administrator
   async function closeFivem() {
     const btn = $("btn-close-fivem");
@@ -2229,6 +2239,7 @@
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
     T.event.listen("fivem-trap", (e) => onFivemTrap(e.payload)).catch(() => {});
     T.event.listen("fivem-signin-fail", (e) => onFivemSigninFail(e.payload)).catch(() => {});
+    T.event.listen("fivem-idle", () => onFivemIdle()).catch(() => {});
     setTimeout(netfixAtStart, 2500);
     // 0.8.0: the numbers of the tiles: the preset and the video memory at once, the PC check and the cache size a little later
     // (only reads; after the connection check, so the start is not slower)

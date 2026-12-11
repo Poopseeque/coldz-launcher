@@ -5,7 +5,7 @@
 
 ## 0.9.5 (11.12.2026)
 
-- Если FiveM пишет «Failed to connect to authentication services», лаунчер предложит одной кнопкой включить вход через сервер COLDZ и сам перезапустит FiveM. В проверке связи понятнее: видно, включён ли вход через сервер COLDZ.
+- Если FiveM пишет «Failed to connect to authentication services», лаунчер предложит одной кнопкой включить вход через сервер COLDZ и сам перезапустит FiveM. Если FiveM открылся, а вход за минуту не начался, лаунчер подскажет: нажать F8 и ввести connect с адресом. В проверке связи понятнее: видно, включён ли вход через сервер COLDZ.
 - EN: If FiveM says "Failed to connect to authentication services", the launcher offers one button to turn on sign-in through the COLDZ server and restarts FiveM by itself. The connection check is clearer: it shows whether sign-in through the COLDZ server is on.
 - ES: Si FiveM muestra «Failed to connect to authentication services», el lanzador ofrece un botón para activar el inicio de sesión por el servidor COLDZ y reinicia FiveM solo. La comprobación de conexión es más clara: muestra si el inicio de sesión por el servidor COLDZ está activo.
 - PT-BR: Se o FiveM mostrar «Failed to connect to authentication services», o launcher oferece um botão para ligar o login pelo servidor COLDZ e reinicia o FiveM sozinho. A verificação de conexão ficou mais clara: mostra se o login pelo servidor COLDZ está ligado.
@@ -20,6 +20,20 @@
 - «Подробнее»: группа `cnl` — «Сеть входа FiveM (Cfx.re)» (было два ряда «Вход в FiveM»), незнакомый `id` — с номером;
   «Вход через сервер COLDZ»: «готов, выключен» серым, «включится по «Играть»» при галочке.
 - Не проверено вживую: настоящий отказ входа на этом ПК не вызвать; проверены разбор строк, сторож на файле, тексты.
+- Если FiveM открылся, а вход на сервер за минуту так и не начался, лаунчер подскажет: в FiveM нажать F8 и ввести connect с адресом. Пустой список серверов в FiveM для входа не нужен.
+- EN: If FiveM opened but joining the server has not started within a minute, the launcher tells you: press F8 in FiveM and type connect with the address. An empty server list in FiveM is not needed to join.
+- ES: Si FiveM se abrió pero la entrada al servidor no empezó en un minuto, el launcher te lo dice: pulsa F8 en FiveM y escribe connect con la dirección. La lista de servidores vacía no hace falta para entrar.
+- PT-BR: Se o FiveM abriu mas a entrada no servidor não começou em um minuto, o launcher avisa: aperte F8 no FiveM e digite connect com o endereço. A lista de servidores vazia não é necessária para entrar.
+- Александр 11.12 (ЗАДАЧИ_b40 №35, скрин 09): «через лаунчер не заходит и интерфейс не грузит, входит из москвы с
+  обходом». На скрине меню FiveM есть, пуст только список серверов: это список на 21 МБ через Cloudflare, его режут
+  после 16 КБ (README 7б), для `fivem://connect/<адрес>` он не нужен. Но если вход не начался (ссылка потерялась,
+  FiveM открыт руками, мешает своя программа игрока), игрок видит только «пустой» FiveM.
+- `trapretry.rs`: тот же наблюдатель за журналом FiveM после «Играть» (0.9.3) видит меню (`CrBrowserMain/ Loaded
+  nickname`) и начало входа (`OnConnectionProgress` / `OnConnectionError`). Меню есть 60 с (`IDLE_AFTER`), входа нет —
+  один раз событие `fivem-idle`: строка `idle_join` в окне (×4 языка), окно поднимается, запись в журнал лаунчера.
+  У нас вход начинается через 3–5 с после меню. Тесты `menu_and_join_lines`, `idle_menu_is_told_once_after_the_wait`,
+  `a_join_keeps_it_quiet_even_after_its_lines_leave_the_tail`.
+- Не проверено вживую: окно с подсказкой (нужен FiveM, который не начал вход).
 
 ## 0.9.4 (10.12.2026)
 
