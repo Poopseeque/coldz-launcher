@@ -1,8 +1,8 @@
 {
   "serverAddress": "92.118.11.28:28683",
   "relays": [
-    "46.247.40.34:30120",
-    "177.3.198.34:30120"
+    "177.3.198.34:30120",
+    "46.247.40.34:30120"
   ],
   "signin": {
     "groups": [
@@ -295,6 +295,23 @@
         "pt-BR": "A BETA 4.0 está no servidor. O centro da cidade virou o Caldeirão: a base militar Bastião com o Comandante, o banco Último Depósito com o Banqueiro e um quarteirão sitiado. Chefes podem ser saqueados perto de carros e dão loot melhor, barracas empilham em andares, o mercado entre jogadores Arauto, conquistas, novo menu de entrada e tela de morte.\n\nO Caldeirão\n• As avenidas estão bloqueadas por barricadas e engarrafamentos de carros queimados; as placas de asfalto quebrado sumiram: menos travadas.\n• Base militar ao sul: o Comandante com metralhadora e 7 soldados. Limpe-a e abra 3 caixas: metralhadoras, os melhores fuzis, munição rara, armadura pesada.\n• Banco: o Banqueiro com escopeta e guardas. Alarme com 2/3 da vida, gás na metade: feche todas as válvulas e ele fica atordoado. A chave do Banqueiro abre o cofre.\n• Quarteirão sitiado junto ao hospital: um muro, três entradas com guarda, o Chefe junto às salas de cartão vermelho.\n\nChefes\n• O corpo de um chefe perto de um carro pode ser saqueado: olhe para o corpo e aperte Tab.\n• Loot por nível: O Açougueiro e o Urso errante dão mais que carne, O Soldador é o melhor do nível 3, A Matriarca e O Kraken têm o melhor loot do jogo.\n• Vida da Matriarca 7.000 em vez de 18.000, do Kraken 10.000 em vez de 26.000. O Afogado e A Matriarca não caem mais no chão ao atacar.\n\nBarracas\n• Ficam lado a lado e em andares, até 3 de altura. Sem limite na base.\n• Capacidade 200, 400 e 1500 kg (eram 100, 200 e 900); as militares e grandes aparecem mais no loot.\n\nO Arauto (F4)\n• Compre de outros jogadores de qualquer lugar, venda e troque com os Carteiros na vila de pescadores e no Heliporto. Uma caixa de correio para sua base.\n\nConquistas\n• 218 conquistas no F2, moedas CZ por cada uma conforme a raridade.\n\nMais\n• Nova zona verde: o Heliporto. Os guardas da base tiram intrusos para fora do limite, não para o ponto de nascimento.\n• Seringa regeneradora e estimulantes ultrarraros. Acabamentos de paredes, portas e portões: 8 tipos.\n• A M2 causa um terço do dano em jogadores e pode ser montada no Pitbull. Carros largados na água voltam com o porta-malas. Litros no tanque e no galão.\n• O equipamento branco não fica mais cinza. Proteção ao sair da zona verde 30 s, da sua base 5 s.\n• Jogadores e sua armadura aparecem de longe em qualquer gráfico. Menos quedas por falta de memória; os lançamentos aéreos voltam a ser mais ricos que os acidentes.\n\nNo canto inferior esquerdo agora aparece BETA 4.0. Conte no Discord o que ainda atrapalha o seu jogo."
       },
       "image": "https://coldz.vip/img/news/beta40.webp"
+    },
+    {
+      "id": "launcher-0.9.5",
+      "date": "2026-12-11",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.9.5: помощь, если FiveM не может войти",
+        "en": "Launcher 0.9.5: help when FiveM cannot sign in",
+        "es": "Lanzador 0.9.5: ayuda cuando FiveM no puede iniciar sesión",
+        "pt-BR": "Launcher 0.9.5: ajuda quando o FiveM não consegue entrar"
+      },
+      "body": {
+        "ru": "Лаунчер 0.9.5. Если FiveM пишет «Failed to connect to authentication services», лаунчер сам это заметит и предложит одной кнопкой включить вход через сервер COLDZ: закроет FiveM и запустит снова. Если FiveM открылся, а вход на сервер за минуту не начался, лаунчер подскажет: нажать F8 и ввести connect с адресом. В проверке связи теперь видно, включён ли вход через сервер COLDZ. Лаунчер обновится сам.",
+        "en": "Launcher 0.9.5. If FiveM says «Failed to connect to authentication services», the launcher notices it and offers one button to turn on sign-in through the COLDZ server: it closes FiveM and starts it again. If FiveM opened but joining the server has not started within a minute, the launcher tells you to press F8 and type connect with the address. The connection check now shows whether sign-in through the COLDZ server is on. The launcher updates itself.",
+        "es": "Lanzador 0.9.5. Si FiveM muestra «Failed to connect to authentication services», el lanzador lo detecta y ofrece un botón para activar el inicio de sesión por el servidor COLDZ: cierra FiveM y lo abre de nuevo. Si FiveM se abrió pero la entrada al servidor no empezó en un minuto, el lanzador te dice que pulses F8 y escribas connect con la dirección. La comprobación de conexión ahora muestra si el inicio de sesión por el servidor COLDZ está activo. El lanzador se actualiza solo.",
+        "pt-BR": "Launcher 0.9.5. Se o FiveM mostrar «Failed to connect to authentication services», o launcher percebe e oferece um botão para ligar o login pelo servidor COLDZ: fecha o FiveM e abre de novo. Se o FiveM abriu mas a entrada no servidor não começou em um minuto, o launcher avisa para apertar F8 e digitar connect com o endereço. A verificação de conexão agora mostra se o login pelo servidor COLDZ está ligado. O launcher se atualiza sozinho."
+      }
     },
     {
       "id": "update-2026-12-10-beta31",
@@ -1210,7 +1227,7 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-11T16:28:03Z",
+  "signedAt": "2026-12-11T22:25:57Z",
   "netfix": {
     "hosts": [
       "7tv.app",
