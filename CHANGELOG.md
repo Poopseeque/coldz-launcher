@@ -3,6 +3,23 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.5 (не выпущен; ветка feat/launcher-0-9-5-idle, 11.12.2026)
+
+- Если FiveM открылся, а вход на сервер за минуту так и не начался, лаунчер подскажет: в FiveM нажать F8 и ввести connect с адресом. Пустой список серверов в FiveM для входа не нужен.
+- EN: If FiveM opened but joining the server has not started within a minute, the launcher tells you: press F8 in FiveM and type connect with the address. An empty server list in FiveM is not needed to join.
+- ES: Si FiveM se abrió pero la entrada al servidor no empezó en un minuto, el launcher te lo dice: pulsa F8 en FiveM y escribe connect con la dirección. La lista de servidores vacía no hace falta para entrar.
+- PT-BR: Se o FiveM abriu mas a entrada no servidor não começou em um minuto, o launcher avisa: aperte F8 no FiveM e digite connect com o endereço. A lista de servidores vazia não é necessária para entrar.
+- Александр 11.12 (ЗАДАЧИ_b40 №35, скрин 09): «через лаунчер не заходит и интерфейс не грузит, входит из москвы с
+  обходом». На скрине меню FiveM есть, пуст только список серверов: это список на 21 МБ через Cloudflare, его режут
+  после 16 КБ (README 7б), для `fivem://connect/<адрес>` он не нужен. Но если вход не начался (ссылка потерялась,
+  FiveM открыт руками, мешает своя программа игрока), игрок видит только «пустой» FiveM.
+- `trapretry.rs`: тот же наблюдатель за журналом FiveM после «Играть» (0.9.3) видит меню (`CrBrowserMain/ Loaded
+  nickname`) и начало входа (`OnConnectionProgress` / `OnConnectionError`). Меню есть 60 с (`IDLE_AFTER`), входа нет —
+  один раз событие `fivem-idle`: строка `idle_join` в окне (×4 языка), окно поднимается, запись в журнал лаунчера.
+  У нас вход начинается через 3–5 с после меню. Тесты `menu_and_join_lines`, `idle_menu_is_told_once_after_the_wait`,
+  `a_join_keeps_it_quiet_even_after_its_lines_leave_the_tail`.
+- Не проверено вживую: окно с подсказкой (нужен FiveM, который не начал вход).
+
 ## 0.9.4 (10.12.2026)
 
 - Помощь со связью обходит больше: свежий список сетей (на 9 тыс. больше) и те же сайты, что в zapret у игроков: YouTube, Google, Twitch-расширения и другие.

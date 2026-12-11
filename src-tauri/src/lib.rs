@@ -1303,7 +1303,21 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
     let app = app.clone();
     std::thread::spawn(move || {
         let alive = || running::state_of(&running::processes()).count > 0;
-        let Some(signature) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive) else { return };
+        // 0.9.5: FiveM's menu is up and the join has not started (11.12, a player from Moscow): the window says F8 + connect
+        let idle_app = app.clone();
+        let on_idle = move || {
+            if !trapretry::is_current(gen) {
+                return;
+            }
+            if let Some(log) = search_log_path(&idle_app) {
+                fivem::write_log(&log, "FiveM: меню открылось, вход на сервер не начался", &[format!(
+                    "ждали {} с после меню; окно подсказало F8 и connect",
+                    trapretry::IDLE_AFTER.as_secs()
+                )]);
+            }
+            let _ = idle_app.emit("fivem-idle", ());
+        };
+        let Some(signature) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive, on_idle) else { return };
         if !trapretry::is_current(gen) {
             return;
         }
