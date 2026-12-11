@@ -12,6 +12,9 @@
 //! window presses «Играть» again, at most [`MAX_AUTO`] times in a row (app.js `fivem-trap`). Anything else (a real crash,
 //! the player closing FiveM) is left alone.
 //!
+//! 0.9.5: the same watcher also sees FiveM's failed sign-in (signinfail.rs) and stops there: no automatic «Играть», the
+//! window asks the player (lib.rs `fivem-signin-fail`).
+//!
 //! The pure part (what a log line means, which log belongs to this start) is tested here; the loop only reads files.
 
 use std::path::{Path, PathBuf};
@@ -104,10 +107,19 @@ pub fn is_current(gen: u64) -> bool {
     generation().load(Ordering::SeqCst) == gen
 }
 
+/// What the watcher saw in the log of the start.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// The trap, its signature, once FiveM wrote the dump (or [`DUMP_WAIT`] passed).
+    Trap(String),
+    /// 0.9.5: FiveM could not sign in (signinfail.rs), FiveM's line. Left open: the window asks the player first.
+    SigninFail(String),
+}
+
 /// Watches the log of the FiveM start made at `since` (blocking: run it on its own thread). `current`: this watcher is
-/// still the newest ([`is_current`]); `fivem_alive`: any FiveM process runs. Returns the trap's signature once FiveM wrote the dump (or [`DUMP_WAIT`] passed), None: no trap within
-/// [`WATCH_FOR`], FiveM closed, or a newer start took over.
-pub fn watch(logs_dir: &Path, since: SystemTime, current: impl Fn() -> bool, fivem_alive: impl Fn() -> bool) -> Option<String> {
+/// still the newest ([`is_current`]); `fivem_alive`: any FiveM process runs. Returns the first thing seen ([`Seen`]),
+/// once per start; None: nothing within [`WATCH_FOR`], FiveM closed, or a newer start took over.
+pub fn watch(logs_dir: &Path, since: SystemTime, current: impl Fn() -> bool, fivem_alive: impl Fn() -> bool) -> Option<Seen> {
     let started = Instant::now();
     let mut found: Option<(String, Instant)> = None;
     while started.elapsed() < WATCH_FOR {
@@ -120,13 +132,18 @@ pub fn watch(logs_dir: &Path, since: SystemTime, current: impl Fn() -> bool, fiv
         let text = log.as_deref().map(read_tail).unwrap_or_default();
         if let Some((sig, at)) = &found {
             if dump_captured(&text) || at.elapsed() >= DUMP_WAIT {
-                return Some(sig.clone());
+                return Some(Seen::Trap(sig.clone()));
             }
             continue;
         }
+        // 0.9.5: the failed sign-in first: a trap after it (a player 7.12, a minute later) is not retried, «Играть» again
+        // would fail the same way; the window offers the sign-in through the COLDZ server instead
+        if let Some(line) = crate::signinfail::fail_in(&text) {
+            return Some(Seen::SigninFail(line));
+        }
         if let Some(sig) = trap_in(&text) {
             if dump_captured(&text) {
-                return Some(sig);
+                return Some(Seen::Trap(sig));
             }
             found = Some((sig, Instant::now()));
             continue;
@@ -216,7 +233,30 @@ mod tests {
             "[41578] MainThrd/ Error: An exception occurred (c0000005 at 0x140001050) during execution\n[43625] [    DumpServer] Process crash captured. Crash dialog content:\n",
         )
         .unwrap();
-        assert_eq!(watch(&dir, since, || true, || true).as_deref(), Some("0x140001050"));
+        assert_eq!(watch(&dir, since, || true, || true), Some(Seen::Trap("0x140001050".into())));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // 0.9.5: FiveM could not sign in (a player's log 7.12: the trap came a minute after it): the sign-in, not the trap
+    #[test]
+    fn signin_fail_in_a_real_file() {
+        let dir = std::env::temp_dir().join(format!("coldz_signin_file_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let since = SystemTime::now();
+        std::fs::write(
+            dir.join("CitizenFX_log_2026-12-11T193000.log"),
+            "[50484] [b3889_GTAProce]  UV loop: httpClient/ OnConnectionProgress: Connecting to authentication services. Please wait..\n\
+             [55625] [b3889_GTAProce]  UV loop: httpClient/ OnConnectionError: Failed to connect to authentication services in a reasonable timespan, please try again later.\n\
+             [118047] [    DumpServer]                 6020/ Early-exit trap\n\
+             [118047] [    DumpServer]                 6020/ Process crash captured. Crash dialog content:\n",
+        )
+        .unwrap();
+        assert_eq!(
+            watch(&dir, since, || true, || true),
+            Some(Seen::SigninFail(
+                "OnConnectionError: Failed to connect to authentication services in a reasonable timespan, please try again later.".into()
+            ))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -3,6 +3,24 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.5 (11.12.2026)
+
+- Если FiveM пишет «Failed to connect to authentication services», лаунчер предложит одной кнопкой включить вход через сервер COLDZ и сам перезапустит FiveM. В проверке связи понятнее: видно, включён ли вход через сервер COLDZ.
+- EN: If FiveM says "Failed to connect to authentication services", the launcher offers one button to turn on sign-in through the COLDZ server and restarts FiveM by itself. The connection check is clearer: it shows whether sign-in through the COLDZ server is on.
+- ES: Si FiveM muestra «Failed to connect to authentication services», el lanzador ofrece un botón para activar el inicio de sesión por el servidor COLDZ y reinicia FiveM solo. La comprobación de conexión es más clara: muestra si el inicio de sesión por el servidor COLDZ está activo.
+- PT-BR: Se o FiveM mostrar «Failed to connect to authentication services», o launcher oferece um botão para ligar o login pelo servidor COLDZ e reinicia o FiveM sozinho. A verificação de conexão ficou mais clara: mostra se o login pelo servidor COLDZ está ligado.
+- Игрок 11.12 (видео): проверка связи вся зелёная, план `go`, вход через сервер COLDZ не включился, FiveM: «Failed to
+  connect to authentication services in a reasonable timespan». Про галочку «Всегда входить через сервер COLDZ» он не знал.
+- `signinfail.rs`: строка FiveM `OnConnectionError: Failed to connect to authentication services…` (лог игрока 7.12,
+  `E:/COLDZ-work/краши_0712`); строка ожидания `OnConnectionProgress: Connecting to authentication services` не считается.
+  Сторож запуска `trapretry.rs watch` видит её раньше ловушки (`Seen::SigninFail`), без автоповтора; запись в
+  `fivem-search.log` и `net-check.log`, событие `fivem-signin-fail { via }`.
+- Окно: карточка `#authfail` (README 7ю). Выключен: «Включить и запустить снова» = галочка (`set_signin_always`), закрыть
+  FiveM, «Играть» (окно Windows по клику игрока). Включён и не помог: «через минуту ещё раз» и «Собрать отчёт для поддержки».
+- «Подробнее»: группа `cnl` — «Сеть входа FiveM (Cfx.re)» (было два ряда «Вход в FiveM»), незнакомый `id` — с номером;
+  «Вход через сервер COLDZ»: «готов, выключен» серым, «включится по «Играть»» при галочке.
+- Не проверено вживую: настоящий отказ входа на этом ПК не вызвать; проверены разбор строк, сторож на файле, тексты.
+
 ## 0.9.4 (10.12.2026)
 
 - Помощь со связью обходит больше: свежий список сетей (на 9 тыс. больше) и те же сайты, что в zapret у игроков: YouTube, Google, Twitch-расширения и другие.

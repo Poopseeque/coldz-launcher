@@ -45,6 +45,7 @@ mod running;
 mod sandbox;
 mod shellrun;
 mod signin;
+mod signinfail;
 mod startup;
 mod storage;
 mod support;
@@ -1291,8 +1292,17 @@ struct TrapEvent {
     max_auto: u32,
 }
 
+/// 0.9.5: FiveM could not sign in after a start (signinfail.rs): FiveM is left open with its error, the window asks the
+/// player (app.js `onFivemSigninFail`). `via`: the sign-in through the COLDZ server was on, it did not help this time.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SigninFailEvent {
+    via: bool,
+}
+
 /// After «Играть» started FiveM (not when the link went into an open FiveM): watch the log of this start on its own
-/// thread; a trap there — close FiveM and tell the window (`fivem-trap`). A newer start stops the older watcher.
+/// thread; a trap there — close FiveM and tell the window (`fivem-trap`); 0.9.5: the failed sign-in — tell the window
+/// (`fivem-signin-fail`), FiveM stays. Once per start; a newer start stops the older watcher.
 fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
     if sandbox::on() {
         return;
@@ -1303,10 +1313,27 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
     let app = app.clone();
     std::thread::spawn(move || {
         let alive = || running::state_of(&running::processes()).count > 0;
-        let Some(signature) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive) else { return };
+        let Some(seen) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive) else { return };
         if !trapretry::is_current(gen) {
             return;
         }
+        let signature = match seen {
+            trapretry::Seen::Trap(signature) => signature,
+            trapretry::Seen::SigninFail(line) => {
+                let via = signin_status_now().active;
+                let mut lines = vec![
+                    format!("лог FiveM: {line}"),
+                    format!("вход через сервер COLDZ: {}", if via { "включён, не помог" } else { "выключен, окно предложит включить" }),
+                ];
+                lines.extend(route_stats_line());
+                let title = "FiveM: не смог войти («Failed to connect to authentication services»)";
+                for log in [search_log_path(&app), net_log_path(&app)].into_iter().flatten() {
+                    fivem::write_log(&log, title, &lines);
+                }
+                let _ = app.emit("fivem-signin-fail", SigninFailEvent { via });
+                return;
+            }
+        };
         let (closed, failed) = running::close_matching(running::is_fivem);
         // the processes are gone before «Играть» runs again (else it is «stuck»): up to 15 s
         for _ in 0..30 {
@@ -3719,6 +3746,57 @@ mod tests {
         let me = include_str!("lib.rs");
         let handlers = &me[me.find("generate_handler![").unwrap()..];
         assert!(handlers.contains("gta_folder,") && handlers.contains("set_gta_folder,"));
+    }
+
+    /// 0.9.5 (a player 11.12, signinfail.rs): FiveM's failed sign-in brings one card; its texts on 4 languages, neutral words
+    /// (docs/ПРАВИЛА.md); the button ticks the box (the same command as «Настройки»), closes FiveM, then «Играть» turns the
+    /// sign-in through the COLDZ server on (the Windows prompt after the click). The two sign-in lines of news.json have
+    /// their own names; «Вход через сервер COLDZ» says it is off.
+    #[test]
+    fn signin_fail_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js");
+        let html = include_str!("../../ui/index.html");
+        let keys = [
+            "authfail_title", "authfail_text", "authfail_go", "authfail_later", "authfail_closing", "authfail_via", "svc_signin_cnl",
+            "net_route_ready_off", "net_route_waits",
+        ];
+        for key in keys {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let low = l.to_lowercase();
+                for bad in ["—", "rockstar", "обход", "vpn", "маршрут", "релей", "http"] {
+                    assert!(!low.contains(bad), "{key}: {l}");
+                }
+                if key == "authfail_text" {
+                    assert!(l.contains("Failed to connect to authentication services") && l.contains("COLDZ"), "{l}");
+                }
+            }
+            assert!(app.contains(&format!("\"{key}\"")) || html.contains(&format!("\"{key}\"")), "{key} is used");
+        }
+        // the card: one main button and one more
+        let card = &html[html.find("id=\"authfail\"").unwrap()..];
+        let card = &card[..card.find("</div>\r\n  </div>").or_else(|| card.find("</div>\n  </div>")).unwrap()];
+        assert_eq!(card.matches("class=\"btn").count(), 2, "{card}");
+        assert_eq!(card.matches("btn--accent").count(), 1);
+        // the event of the watcher reaches the window; the box first (only saved: «Играть» asks Windows), then FiveM is
+        // closed, then «Играть»
+        let me = include_str!("lib.rs");
+        assert!(me.contains("app.emit(\"fivem-signin-fail\"") && app.contains("listen(\"fivem-signin-fail\""));
+        let go = &app[app.find("async function authFailGo()").unwrap()..];
+        let go = &go[..go.find("\n  }\r\n").or_else(|| go.find("\n  }\n")).unwrap()];
+        let at = |what: &str| go.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("await setSigninAlways(true, true);") < at("invoke(\"close_fivem\")"));
+        assert!(at("invoke(\"close_fivem\")") < at("play();"));
+        assert!(app.contains("if (later) return;") && app.contains("if (prefs.signinAlways && !signinActive() && !without)"));
+        // once per start: a new «Играть» clears it
+        let play = &app[app.find("async function play(opts)").unwrap()..];
+        assert!(play.chars().take(300).collect::<String>().contains("signinFailSeen = false;"));
+        // the names of the sign-in lines: no two «Вход в FiveM» for rockstar and cnl
+        assert!(app.contains("{ rockstar: \"svc_signin\", cnl: \"svc_signin_cnl\", cfx: \"svc_signin_cfx\" }"));
+        assert!(!app.contains("g.id === \"cfx\" ? \"svc_signin_cfx\" : \"svc_signin\""));
+        assert!(app.contains("prefs.signinAlways ? \"net_route_waits\" : \"net_route_ready_off\""));
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.

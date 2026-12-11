@@ -442,7 +442,8 @@ check-host.net Москва ×2, Петербург). Режут **вход Rock
    (`cfx-content.akamaized.net`, не меньше 32 КБ из 64): с ноября 2026 часть провайдеров «замораживает» соединения к
    зарубежным сетям после пары десятков пакетов, и релей, который отвечает одной маленькой страницей, может быть
    бесполезен. В журнале у маршрута пишутся байты. В окне под «Подробнее»: «Вход в FiveM: есть связь / нет связи» и
-   «Вход через сервер COLDZ: готов / не отвечает / включён».
+   «Вход через сервер COLDZ: готов / не отвечает / включён» (с 0.9.5 «готов, выключен» серым и «включится по «Играть»»
+   при галочке «Всегда входить через сервер COLDZ», раздел 7ю).
 2. Вход не отвечает, а релей отвечает (план `via`, 7б): **«Играть» включает вход через сервер COLDZ сама, без вопросов**
    (Александр 23.11). Под кнопкой по шагам: «Связь у провайдера нестабильна. Подключаем через сервер COLDZ…» → «Windows
    спросит разрешение: нажмите «Да». Лаунчер добавит адреса входа в файл hosts и уберёт их, когда вы его закроете.» (строка
@@ -1482,6 +1483,46 @@ Windows cp1251).
 scui, rgl-prod.ros, lambda, policy-live, prs-rgl-prod.ros, s.rsg.sc: ответы те же, что напрямую. Предпросмотр:
 `?card=settings`, `?always=1`.
 
+## 7ю. FiveM не смог войти: «Failed to connect to authentication services» (с версии 0.9.5)
+
+**Зачем (11.12, видео игрока).** «Связь с серверами» вся зелёная (проверки адресов входа напрямую прошли, план `go`),
+поэтому «Играть» не включила вход через сервер COLDZ; FiveM запустился и показал «Ошибка подключения. Failed to connect to
+authentication services in a reasonable timespan, please try again later.», повтор то же. Провайдер пропускает короткие
+проверки лаунчера и режет сам вход FiveM (7г). Лечится галочкой «Всегда входить через сервер COLDZ» (7э), о которой игрок
+не знал. В его списке ещё были два одинаковых ряда «Вход в FiveM»: группы `rockstar` и `cnl` из `news.json` назывались
+одинаково, и зелёное «готов» у «Вход через сервер COLDZ» читалось как «включён».
+
+**Что пишет FiveM** (лог игрока `CitizenFX_log_2026-12-07T203718.log`, `E:/COLDZ-work/краши_0712`): пока ждёт, раз в
+~0,1 с `UV loop: httpClient/ OnConnectionProgress: Connecting to authentication services. Please wait..` (так же пишет и
+медленный, но рабочий вход: это не ошибка), потом один раз `OnConnectionError: Failed to connect to authentication services
+in a reasonable timespan, please try again later.` (у того игрока через минуту ещё и «Early-exit trap»). Признак
+(`signinfail.rs fail_in_line`, без учёта регистра): в строке «authentication services» и «failed to connect» или
+«OnConnectionError». Другие `OnConnectionError` наших логов («Failed to connect to server after 3 attempts», «Failed to
+fetch server variables…», «Connection rejected by server…») не подходят, тест `not_the_failure`.
+
+**Что сделано.**
+- Сторож запуска 0.9.3 (`trapretry.rs watch`, после «Играть», запустившего FiveM) читает тот же лог и на эту строку
+  возвращает `Seen::SigninFail` раньше ловушки: автоповтора нет (вход упадёт так же). FiveM не закрывается. Одно событие на
+  запуск, новый «Играть» сбрасывает (поколение сторожа и `signinFailSeen` в окне).
+- Журнал (`fivem-search.log` и `net-check.log`): «FiveM: не смог войти («Failed to connect to authentication services»)»,
+  строка FiveM, включён ли вход через сервер COLDZ, работа пересылки, если включён.
+- Окно (`lib.rs` событие `fivem-signin-fail { via }`, `app.js onFivemSigninFail`) поднимается и показывает карточку
+  `#authfail`. Вход через сервер COLDZ выключен: «Включить и запустить снова» (ставит галочку той же командой
+  `set_signin_always`, что «Настройки», но не подключает сам), закрывает FiveM (`close_fivem`, ждёт до 15 с, пока
+  `fivem_state` станет `launch`) и нажимает «Играть»; «Играть» включает вход через сервер COLDZ (одно окно Windows, после
+  клика игрока) и запускает FiveM. FiveM не закрылся (от администратора) — строка `fivem_close_failed`. «Не сейчас» —
+  ничего. Вход уже был включён и не помог: текст «в этот раз не помог, через минуту «Играть»» и «Собрать отчёт для
+  поддержки».
+- «Подробнее» в «Связь с серверами»: группы входа по `id` (`app.js signinNames`): `rockstar` «Вход в FiveM», `cnl` «Сеть
+  входа FiveM (Cfx.re)», `cfx` «Лицензия и подключение (Cfx.re)»; незнакомый `id` из будущего `news.json` — «Вход в FiveM»,
+  повтор имени с номером («Вход в FiveM 2»). «Вход через сервер COLDZ»: отвечает, но выключен — «готов, выключен» серым;
+  галочка стоит — «включится по «Играть»».
+
+Только при «Играть», запустившем FiveM: если FiveM уже открыт и ссылка ушла в него, лог не читается (как у сторожа 0.9.3).
+Предпросмотр: `?authfail=1` (карточка), `?authfail=via` (вход уже включён), `?net=signin&always=1&card=check&more=1`.
+Тесты: `signinfail::tests`, `trapretry::tests::signin_fail_in_a_real_file`, `lib` `signin_fail_in_the_window`.
+Не проверено вживую: настоящий отказ входа на этом ПК (не РФ) не вызвать.
+
 ## Как устроено
 
 ```
@@ -1496,6 +1537,8 @@ src-tauri/src/running.rs  FiveM уже запущен? процессы, окн�
 src-tauri/src/route.rs    маршрут к серверу: основной адрес или резервный маршрут из news.json (раздел 7в)
 src-tauri/src/netcheck.rs проверка связи: адреса Cfx.re, которые нужны FiveM, и сервер COLDZ отдельно; журнал net-check.log (раздел 7б)
 src-tauri/src/signin.rs   вход через сервер COLDZ: группы адресов входа FiveM (Rockstar, Cfx.re), блок в hosts, чистка списка из news.json (раздел 7г)
+src-tauri/src/trapretry.rs сторож запуска: «Early-exit trap» — FiveM закрыть и «Играть» снова (CHANGELOG 0.9.3); неудачный вход (0.9.5)
+src-tauri/src/signinfail.rs «Failed to connect to authentication services» в логе FiveM: карточка «Включить и запустить снова» (раздел 7ю)
 src-tauri/src/tunnel.rs   туннель к релею с закреплённым сертификатом и локальная пересылка 127.0.0.1:443 (раздел 7г)
 src-tauri/src/hosts.rs    правка файла hosts Windows повышенной копией лаунчера (--coldz-hosts), один запрос Windows; копия ждёт закрытия лаунчера и убирает строки сама (раздел 7г)
 src-tauri/src/startup.rs  до Tauri: нет WebView2 — окно со ссылкой Microsoft; паника при старте — окно и start-error.log (раздел 7л)

@@ -317,6 +317,20 @@
     </div>
   </div>
 
+  <!-- 0.9.5 (игрок 11.12): FiveM не смог войти («Failed to connect to authentication services», src-tauri/src/signinfail.rs).
+       Вход через сервер COLDZ выключен: одна кнопка включает «Всегда входить через сервер COLDZ», закрывает FiveM и
+       нажимает «Играть» (окно Windows только по клику игрока). Включён и не помог: текст и «Собрать отчёт для поддержки» -->
+  <div class="dialog" id="authfail" hidden>
+    <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="authfail-title">
+      <h2 class="dialog__title" id="authfail-title" data-i18n="authfail_title"></h2>
+      <p class="dialog__text" id="authfail-text"></p>
+      <div class="dialog__actions">
+        <button class="btn btn--accent" id="btn-authfail-go"></button>
+        <button class="btn" id="btn-authfail-later"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- 0.9.0: мастер первого запуска (README 7ш): GTA 5, FiveM, связь; сам один раз, потом из «Настроек» -->
   <div class="dialog dialog--wizard" id="wizard" hidden>
     <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
