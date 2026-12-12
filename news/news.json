@@ -279,9 +279,27 @@
   ],
   "items": [
     {
+      "id": "update-2026-12-12-beta41",
+      "date": "2026-12-12",
+      "pinned": true,
+      "title": {
+        "ru": "BETA 4.1: Вертодром, вертолёты за зубы и больше зомби",
+        "en": "BETA 4.1: the Heliport, helicopters for teeth and more zombies",
+        "es": "BETA 4.1: el Helipuerto, helicópteros por dientes y más zombis",
+        "pt-BR": "BETA 4.1: o Heliporto, helicópteros por dentes e mais zumbis"
+      },
+      "body": {
+        "ru": "BETA 4.1 на сервере. Вертодром стал полной зелёной зоной, зомби больше, снег на месте и пачка исправлений после 4.0.\n\nВертодром\n• Торговцы, медик, механики, Почтальон и лодочник, как в деревне рыбаков.\n• Вертолёты от 10 000 до 25 000 зубов, купленный появляется на площадке. Лодки у лодочника.\n• Зона по забору и до причала, лута внутри нет.\n• Машины, лодки и вертолёты в зелёной зоне не получают урона.\n\nМир\n• Зомби больше примерно на треть (кроме Котла и баз).\n• Снег на земле больше не пропадает.\n\nЭкономика\n• Зубов с зомби в 1,5 раза больше, цены у торговцев ниже на 30%, опыт за всё вдвое больше.\n\nБазы\n• Палатки снова 100, 200 и 900 кг.\n• Спальник: перерыв 3 часа, с «Поддержкой» 2 часа.\n• Камеру на стене сбивают от 25 до 30 пуль из автомата.\n• Ворота открываются с 100 м. «Почтовый ящик» теперь «Почтомат», ящик склада ставит любой житель базы.\n\nИсправления\n• Описания навыков с точными числами, навыки, что работали не как написано, починены.\n• Вылеты F2 на видеокартах AMD, бинокль, прицел за плечом, «Обыскать кузов» без машины.\n• Античит строже.\n\nДальше: большое обновление 4.2.",
+        "en": "BETA 4.1 is live. The Heliport is now a full green zone, more zombies, snow that stays and a pack of fixes after 4.0.\n\nThe Heliport\n• Traders, a medic, mechanics, the Postman and a boatman, as in the fishing village.\n• Helicopters for 10 000 to 25 000 teeth; the one you buy appears on the pad. Boats from the boatman.\n• The zone follows the fence out to the pier, no loot inside.\n• Cars, boats and helicopters take no damage in a green zone.\n\nWorld\n• About a third more zombies (except the Cauldron and bases).\n• Snow on the ground no longer disappears.\n\nEconomy\n• 1.5 times more teeth from zombies, trader prices 30% lower, double experience for everything.\n\nBases\n• Tents are back to 100, 200 and 900 kg.\n• Sleeping bag: 3 hour cooldown, 2 hours with Support.\n• A wall camera goes down after 25 to 30 rifle rounds.\n• Gates open from 100 m. The mailbox is now the Parcel locker, any base resident can place the stash box.\n\nFixes\n• Skill descriptions show exact numbers, skills that did not work as written are fixed.\n• F2 crashes on AMD cards, binoculars, over-the-shoulder aim, «Search the trunk» with no car.\n• The anticheat is stricter.\n\nNext: the big 4.2 update.",
+        "es": "BETA 4.1 ya está en el servidor. El Helipuerto es ahora una zona verde completa, más zombis, nieve que no se va y un montón de arreglos tras 4.0.\n\nEl Helipuerto\n• Comerciantes, médica, mecánicos, el Cartero y el barquero, como en el pueblo de pescadores.\n• Helicópteros de 10 000 a 25 000 dientes; el que compras aparece en la plataforma. Barcas en el barquero.\n• La zona sigue la valla hasta el muelle, dentro no hay botín.\n• Coches, barcas y helicópteros no reciben daño en una zona verde.\n\nMundo\n• Alrededor de un tercio más de zombis (salvo el Caldero y las bases).\n• La nieve del suelo ya no desaparece.\n\nEconomía\n• 1,5 veces más dientes de los zombis, precios de los comerciantes un 30% más bajos, el doble de experiencia por todo.\n\nBases\n• Las tiendas vuelven a 100, 200 y 900 kg.\n• Saco de dormir: espera de 3 horas, 2 horas con Apoyo.\n• La cámara de pared cae con 25 a 30 balas de fusil.\n• Los portones se abren desde 100 m. El buzón ahora es el Casillero de paquetes, cualquier residente de la base puede poner la caja del almacén.\n\nArreglos\n• Las descripciones de habilidades muestran números exactos, las habilidades que no funcionaban como decían están arregladas.\n• Cierres de F2 en tarjetas AMD, prismáticos, apuntar sobre el hombro, «Registrar el maletero» sin coche.\n• El anticheat es más estricto.\n\nLo siguiente: la gran actualización 4.2.",
+        "pt-BR": "BETA 4.1 no servidor. O Heliporto agora é uma zona verde completa, mais zumbis, neve que não some e um monte de correções depois da 4.0.\n\nO Heliporto\n• Comerciantes, médica, mecânicos, o Carteiro e o barqueiro, como na vila de pescadores.\n• Helicópteros de 10 000 a 25 000 dentes; o comprado aparece na plataforma. Barcos com o barqueiro.\n• A zona segue a cerca até o píer, sem loot dentro.\n• Carros, barcos e helicópteros não levam dano numa zona verde.\n\nMundo\n• Cerca de um terço a mais de zumbis (exceto o Caldeirão e as bases).\n• A neve no chão não some mais.\n\nEconomia\n• 1,5 vez mais dentes dos zumbis, preços dos comerciantes 30% menores, o dobro de experiência por tudo.\n\nBases\n• As barracas voltaram a 100, 200 e 900 kg.\n• Saco de dormir: espera de 3 horas, 2 horas com Apoio.\n• A câmera de parede cai com 25 a 30 tiros de fuzil.\n• Os portões abrem a 100 m. A caixa de correio agora é o Armário de encomendas, qualquer morador da base pode colocar a caixa do depósito.\n\nCorreções\n• As descrições das habilidades mostram números exatos, as habilidades que não funcionavam como escrito foram corrigidas.\n• Crashes do F2 em placas AMD, binóculo, mira sobre o ombro, «Revistar o porta-malas» sem carro.\n• O anticheat ficou mais rígido.\n\nA seguir: a grande atualização 4.2."
+      },
+      "image": "https://coldz.vip/img/news/beta41.webp"
+    },
+    {
       "id": "update-2026-12-11-beta40",
       "date": "2026-12-11",
-      "pinned": true,
+      "pinned": false,
       "title": {
         "ru": "BETA 4.0: Котёл, банк с Банкиром и боссы",
         "en": "BETA 4.0: the Cauldron, the Banker's bank and bosses",
@@ -1227,7 +1245,7 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-11T22:25:57Z",
+  "signedAt": "2026-12-12T00:49:05Z",
   "netfix": {
     "hosts": [
       "7tv.app",
