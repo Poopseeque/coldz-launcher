@@ -295,6 +295,23 @@
       "image": "https://coldz.vip/img/news/beta50.webp"
     },
     {
+      "id": "launcher-0.9.8",
+      "date": "2026-12-15",
+      "pinned": false,
+      "title": {
+        "ru": "Лаунчер 0.9.8: чинит «Error updating FiveM»",
+        "en": "Launcher 0.9.8: fixes «Error updating FiveM»",
+        "es": "Lanzador 0.9.8: arregla «Error updating FiveM»",
+        "pt-BR": "Launcher 0.9.8: corrige «Error updating FiveM»"
+      },
+      "body": {
+        "ru": "Если FiveM не открывался с ошибкой «Error updating FiveM», обновите лаунчер и нажмите «Играть». Когда обновление FiveM не отвечает у провайдера, лаунчер сам проведёт его через сервер COLDZ. Windows один раз спросит разрешение: нажмите «Да» и не закрывайте лаунчер, пока играете.",
+        "en": "If FiveM did not open and showed «Error updating FiveM», update the launcher and press «Play». When FiveM updates do not answer at your provider, the launcher gets them through the COLDZ server by itself. Windows asks for permission once: press «Yes» and keep the launcher open while you play.",
+        "es": "Si FiveM no se abría y mostraba «Error updating FiveM», actualiza el lanzador y pulsa «Jugar». Cuando las actualizaciones de FiveM no responden con tu proveedor, el lanzador las recibe solo por el servidor COLDZ. Windows pide permiso una vez: pulsa «Sí» y no cierres el lanzador mientras juegas.",
+        "pt-BR": "Se o FiveM não abria e mostrava «Error updating FiveM», atualize o launcher e clique em «Jogar». Quando as atualizações do FiveM não respondem no seu provedor, o launcher as recebe sozinho pelo servidor COLDZ. O Windows pede permissão uma vez: clique em «Sim» e não feche o launcher enquanto joga."
+      }
+    },
+    {
       "id": "launcher-0.9.7",
       "date": "2026-12-15",
       "pinned": false,
@@ -1278,7 +1295,7 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-15T17:49:11Z",
+  "signedAt": "2026-12-15T22:40:59Z",
   "netfix": {
     "hosts": [
       "7tv.app",
