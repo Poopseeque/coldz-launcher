@@ -41,9 +41,7 @@
       },
       {
         "id": "cnl",
-        "check": [
-          "https://cnl.cfx-services.net/"
-        ],
+        "check": [],
         "hosts": [
           "cnl.cfx-services.net"
         ]
@@ -1263,7 +1261,7 @@
       "pinned": false
     }
   ],
-  "signedAt": "2026-12-14T17:32:00Z",
+  "signedAt": "2026-12-15T15:49:48Z",
   "netfix": {
     "hosts": [
       "7tv.app",
