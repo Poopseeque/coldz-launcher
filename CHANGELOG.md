@@ -3,6 +3,19 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.7 (15.12.2026)
+
+- Меньше вылетов с ошибкой «Early-exit trap» при входе через сервер COLDZ: через него теперь идёт только вход Rockstar, а новый список адресов лаунчер применяет сам при следующем «Играть».
+- EN: Fewer "Early-exit trap" crashes when signing in through the COLDZ server: only the Rockstar sign-in goes through it now, and the launcher applies a new address list by itself on the next "Play".
+- ES: Menos cierres con «Early-exit trap» al iniciar sesión por el servidor COLDZ: por él pasa solo el inicio de sesión de Rockstar, y el lanzador aplica la nueva lista de direcciones al pulsar «Jugar».
+- PT-BR: Menos quedas com «Early-exit trap» ao entrar pelo servidor COLDZ: só o login da Rockstar passa por ele, e o launcher aplica a nova lista de endereços no próximo «Jogar».
+- Журнал релея против журнала выходов, 8–14.12: 172 из 183 ловушек у игроков, чьё `cnl.cfx-services.net` шло через релей
+  (42 % их выходов, у остальных 1,4 %). Группа `cnl` выключена в `news.json` 15.12, `cfx` — с 8.12; во вшитом
+  `launcher.config.json` группа `cfx` тоже выключена (`"check": []`).
+- `signin_stale`: маршрут включён со старым списком имён (лаунчер открыт, `news.json` сменился) — «Играть» снимает блок hosts
+  и ставит новый, одно окно Windows; под открытым FiveM не трогает. `signin_resume` не подхватывает блок с другим списком.
+- 0.9.6 (самый быстрый запасной маршрут) в эту версию не вошла: отдельная невыпущенная ветка.
+
 ## 0.9.5 (11.12.2026)
 
 - Если FiveM пишет «Failed to connect to authentication services», лаунчер предложит одной кнопкой включить вход через сервер COLDZ и сам перезапустит FiveM. Если FiveM открылся, а вход за минуту не начался, лаунчер подскажет: нажать F8 и ввести connect с адресом. В проверке связи понятнее: видно, включён ли вход через сервер COLDZ.
