@@ -1614,6 +1614,20 @@
       const error = await connectVia();
       if (error) showFivemMessage(error, 20000);
     }
+    // 0.9.7 (15.12): the route is on with the names of an older news.json (the list changed while the launcher stayed open;
+    // 15.12 cnl.cfx-services.net was taken out of it): off and on again with the names in use now, Windows asks once.
+    // Not under a FiveM that is open: its connections go through the names it started with.
+    if (!without && signinActive() && (await invoke("signin_stale").catch(() => false))
+        && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
+      label.textContent = t("via_button");
+      const error = await connectVia();
+      if (error) {
+        // the old names may be out already and the new ones not in: the window shows what is true now
+        const now = await invoke("signin_status").catch(() => null);
+        if (net.report && net.report.signin) net.report.signin.active = !!(now && now.active);
+        showFivemMessage(error, 20000);
+      }
+    }
     const via = !!(net.report && net.report.signin && net.report.signin.active);
     // whether the sign-in really answers through it: for net-check.log, nobody waits for it
     if (via && netRes && netRes.plan !== "via_bad") setTimeout(runNetCheck, 3000);
@@ -2290,6 +2304,8 @@
     if (q.get("still") === "1") document.documentElement.classList.add("still");
     let netCalls = 0;
     let signinOn = q.get("route") === "on";
+    // 0.9.7: ?stale=1 — the route is on with the names of an older news.json (until it is turned on again)
+    let signinStale = q.get("stale") === "1";
     let gtaMock = null;   // 0.9.1: the folder chosen in this preview
     const card = q.get("card");
     if (card === "play" || card === "check") {
@@ -2488,6 +2504,7 @@
         await step("prompt", 1800);
         if (bad) throw bad;
         signinOn = true;
+        signinStale = false;
         return { active: true, ip: "127.0.0.1", hosts: 12, tunnel: "198.51.100.20:8443", quietOff: true };
       }
       if (cmd === "signin_disable") {
@@ -2496,6 +2513,7 @@
         signinOn = false;
         return { active: false, ip: null, hosts: 0, tunnel: null, quietOff: false };
       }
+      if (cmd === "signin_stale") return signinOn && signinStale;
       if (cmd === "signin_status") return { active: signinOn, ip: null, hosts: 0, tunnel: null, quietOff: q.get("quiet") !== "0" };
       if (cmd === "pick_fivem") {
         await new Promise((r) => setTimeout(r, 300));

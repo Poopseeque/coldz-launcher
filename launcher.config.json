@@ -43,11 +43,7 @@
       },
       {
         "id": "cfx",
-        "check": [
-          "https://lambda.fivem.net/",
-          "https://policy-live.fivem.net/",
-          "https://runtime.fivem.net/doc/natives.json"
-        ],
+        "check": [],
         "hosts": [
           "lambda.fivem.net",
           "policy-live.fivem.net",

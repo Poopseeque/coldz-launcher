@@ -1928,6 +1928,29 @@ fn signin_status() -> SigninStatus {
     signin_status_now()
 }
 
+/// 0.9.7 (15.12.2026): the names in the hosts file are not the names of news.json any more. The list was changed while the
+/// route was on (15.12: cnl.cfx-services.net taken out of it; a launcher that stays open kept sending it through the relay
+/// until it was closed). `on` — the names the route carries now, `want` — the names in use (`effective_signin`).
+fn hosts_differ(on: &[String], want: &[String]) -> bool {
+    fn sorted(v: &[String]) -> Vec<&str> {
+        let mut v: Vec<&str> = v.iter().map(|h| h.as_str()).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+    sorted(on) != sorted(want)
+}
+
+/// The route is on with another list of names than the one in use now: «Играть» turns it off and on again (app.js `play`).
+#[tauri::command]
+fn signin_stale() -> bool {
+    let on: Option<Vec<String>> = {
+        let run = signin_lock();
+        if run.active { run.forward.as_ref().map(|f| f.hosts.clone()) } else { None }
+    };
+    on.is_some_and(|on| hosts_differ(&on, &signin::all_hosts(&effective_signin())))
+}
+
 /// Starts (or restarts) the local forwarder for `hosts` through `tunnel` (the other relays of `setup` stand by). Returns the
 /// loopback address it listens on.
 fn start_forwarder(setup: &signin::Setup, tunnel: signin::Tunnel, hosts: Vec<String>) -> Result<std::net::IpAddr, String> {
@@ -2005,7 +2028,20 @@ async fn signin_enable(app: AppHandle) -> Result<SigninStatus, String> {
         return Err("cancelled".into());
     }
     if signin_lock().active {
-        return Ok(signin_status_now());
+        if !signin_stale() {
+            return Ok(signin_status_now());
+        }
+        // 0.9.7: another list of names since it was turned on: the old block out (the elevated copy does it, no prompt),
+        // then on again below with the names in use now
+        let handle = app.clone();
+        let removed = tauri::async_runtime::spawn_blocking(move || release_block(&handle, true))
+            .await
+            .map_err(|_| "failed".to_string())?;
+        match removed {
+            Ok(()) => signin_is_off(&app, "резервный маршрут входа: список имён изменился, включается заново"),
+            Err(hosts::Refused::Cancelled) => return Err("cancelled".into()),
+            Err(hosts::Refused::Failed) => return Err("failed".into()),
+        }
     }
     let shown = Instant::now();
     let _ = app.emit("signin-step", "connect");
@@ -2158,7 +2194,10 @@ async fn signin_resume(app: AppHandle) {
     };
     let setup = effective_signin();
     let same_ip = ip.parse::<std::net::IpAddr>().ok();
-    if wanted_on && !hosts.is_empty() {
+    // 0.9.7: a block with another list of names (left by an older list of news.json) is not taken over: it is removed
+    // below and «Играть» writes the names in use now
+    let same_names = !hosts_differ(&hosts, &signin::all_hosts(&setup));
+    if wanted_on && !hosts.is_empty() && same_names {
         if let Some(t) = pick_tunnel(&setup).await {
             // the forwarder takes the first free loopback address; it must be the one the block names
             if let Ok(bound) = start_forwarder(&setup, t, hosts.clone()) {
@@ -3420,6 +3459,7 @@ pub fn run() {
             install_update,
             fivem_state,
             signin_status,
+            signin_stale,
             signin_enable,
             signin_disable,
             set_signin_always,
@@ -4008,7 +4048,12 @@ mod tests {
         assert_eq!(old.iter().filter(|(i, _)| *i == 1).count(), setup.groups[1].check.len());
         // the two groups of 0.5.7 stay in the built-in config (Alexander 23.11: news.json gets them back with the release)
         assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cfx"]);
-        assert_eq!(signin::clean(&setup), setup, "nothing in the built-in setup is dropped");
+        // 0.9.7 (15.12): Cfx.re is switched off in the built-in setup too (`"check": []`, as in news.json since 8.12 and
+        // cnl since 15.12): a launcher that never got news.json sends only the Rockstar sign-in through the relay
+        let on: Vec<signin::Group> = setup.groups.iter().filter(|g| !g.check.is_empty()).cloned().collect();
+        let cleaned = signin::clean(&setup);
+        assert_eq!((&cleaned.groups, &cleaned.tunnels), (&on, &setup.tunnels), "nothing else in the built-in setup is dropped");
+        assert_eq!(cleaned.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar"]);
     }
 
     /// 0.9.2: the sign-in setup of news.json is taken whole (a typo there would silently drop a relay or a host), the
@@ -4028,8 +4073,11 @@ mod tests {
             assert!(off.hosts.iter().all(|h| !signin::all_hosts(&cleaned).contains(h)), "{} is off, its names stay out", off.id);
         }
         assert!(!cleaned.groups.is_empty(), "at least one group goes through the relay");
-        // 8.12: only cnl.cfx-services.net of Cfx.re goes through the relay (adhesive closes the game when its long connection
-        // dies); its group comes before the switched-off cfx: `clean` counts the names of a dropped group against the cap too
+        // 8.12: only cnl.cfx-services.net of Cfx.re went through the relay (adhesive closes the game when its long connection
+        // dies); its group comes before the switched-off cfx: `clean` counts the names of a dropped group against the cap too.
+        // 15.12: cnl is switched off as well. The relay's log against the server's log of leaves, 8-15.12: 172 of 183
+        // «Early-exit trap» were players whose cnl went through the relay (42 % of their leaves, 1.4 % of the others')
+        assert_eq!(signin::all_hosts(&cleaned).iter().filter(|h| !h.ends_with(".rockstargames.com") && *h != "s.rsg.sc" && !h.ends_with(".akamaized.net")).count(), 0, "only the Rockstar sign-in goes through the relay");
         assert_eq!(setup.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["rockstar", "cnl", "cfx"]);
         assert!(signin::all_hosts(&setup).len() <= signin::MAX_HOSTS);
         // 8.12: more than 40 names; a launcher before 0.9.2 takes the first 40 in group order: the check hosts must be among them
@@ -4051,6 +4099,19 @@ mod tests {
             v
         };
         assert_eq!(sorted(signin::all_hosts(&built_in)), sorted(signin::all_hosts(&setup)), "the built-in names are those of news.json");
+        // 0.9.7: and the same names are on: a launcher that never got news.json must not send Cfx.re through the relay
+        assert_eq!(sorted(signin::all_hosts(&signin::clean(&built_in))), sorted(signin::all_hosts(&cleaned)), "the built-in names in use are those of news.json");
+    }
+
+    /// 0.9.7: the route is on with the names of an older news.json.
+    #[test]
+    fn a_changed_list_of_names_is_seen() {
+        let v = |a: &[&str]| a.iter().map(|h| h.to_string()).collect::<Vec<String>>();
+        assert!(!hosts_differ(&v(&["a.b", "c.d"]), &v(&["c.d", "a.b"])), "the order does not matter");
+        assert!(!hosts_differ(&v(&["a.b", "a.b"]), &v(&["a.b"])), "nor does a repeated name");
+        assert!(hosts_differ(&v(&["a.b", "cnl.cfx-services.net"]), &v(&["a.b"])), "a name taken out of news.json");
+        assert!(hosts_differ(&v(&["a.b"]), &v(&["a.b", "c.d"])), "a name added to news.json");
+        assert!(hosts_differ(&v(&["a.b"]), &v(&[])));
     }
 
     /// 0.5.7: what the elevated copy accepts on its command line (the rest: hosts.rs).
