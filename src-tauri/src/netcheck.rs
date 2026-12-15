@@ -92,6 +92,9 @@ pub struct Probe {
     pub bytes: u64,
     pub ms: u32,
     pub critical: bool,
+    /// 0.9.8: it answers now, but another connection to it a moment ago was cut (a player 15.12: in on the 5th try). FiveM
+    /// asks its update storage once and gives up, so for it this is as good as cut.
+    pub flaky: bool,
 }
 
 /// The whole check for the window.
@@ -164,14 +167,17 @@ pub fn answered_here<'a>(pings: &'a [RoutePing], cfg: &ProxyCheck) -> Vec<&'a Ro
 ///   COLDZ server is on and a whole group is silent through it: one slow address is no reason to stop, there is nothing
 ///   better to offer), "cfx" (FiveM's own services are cut), "proxy" (something is wrong, and this
 ///   PC answers for our servers: the results mean nothing until that is switched off).
+/// 0.9.8: "via" also when only FiveM's update storage is cut and a relay carries it (`SigninReport::rescue`).
 pub fn plan(r: &Report) -> &'static str {
     let signin = r.signin.as_ref();
     let cut = signin.is_some_and(|s| s.blocked);
     let relay = signin.and_then(|s| s.tunnel.as_ref()).is_some_and(|t| t.ok);
     let server_down = r.server == Some(false) && r.reserve != Some(true);
+    // 0.9.8: FiveM's own services are cut, and all of them can go through the relay that answers
+    let rescue = relay && signin.is_some_and(|s| !s.rescue.is_empty());
     let plan = if r.verdict == "offline" {
         "offline"
-    } else if server_down && (if cut { relay } else { !r.blocking }) {
+    } else if server_down && (if cut { relay } else { !r.blocking || rescue }) {
         "server"
     } else if cut {
         if relay {
@@ -181,6 +187,8 @@ pub fn plan(r: &Report) -> &'static str {
         }
     } else if signin.is_some_and(|s| s.active && s.groups.iter().any(|g| g.silent())) {
         "via_bad"
+    } else if rescue {
+        "via"
     } else if r.blocking {
         "cfx"
     } else {
@@ -273,6 +281,10 @@ pub struct SigninReport {
     pub route_stats: Option<String>,
     /// The route is on now: the hosts file points the sign-in hosts at the launcher, which forwards them.
     pub active: bool,
+    /// 0.9.8: hosts FiveM cannot start without that are cut straight and that the relay may carry (signin.rs `rescue`), not
+    /// carried yet: «Играть» turns the route on (or on again) with them. Empty: none, or something else is cut too.
+    #[serde(default)]
+    pub rescue: Vec<String>,
     /// Some group does not answer and the route is off: FiveM will not sign in. With the route on, the groups are
     /// asked through it, so `blocked` then means the route itself does not work.
     pub blocked: bool,
@@ -292,6 +304,7 @@ pub async fn probe_url(url: &str) -> Probe {
         bytes: step.bytes,
         ms: started.elapsed().as_millis().min(u32::MAX as u128) as u32,
         critical: true,
+        flaky: false,
     };
     if first.ok || Duration::from_millis(first.ms as u64) >= FAST_FAIL || matches!(first.problem, Some("timeout") | Some("slow")) {
         return first;
@@ -349,6 +362,25 @@ pub fn verdict(services: &[Probe], server: Option<bool>, control: bool) -> &'sta
 
 pub fn blocking(services: &[Probe]) -> bool {
     services.iter().any(|p| p.critical && !p.ok)
+}
+
+/// 0.9.8: the hosts of the services that do not answer, or only now and then (`Probe::flaky`).
+pub fn cut_hosts(services: &[Probe]) -> Vec<String> {
+    services.iter().filter(|p| !p.ok || p.flaky).map(|p| p.host.clone()).collect()
+}
+
+/// 0.9.8: what the relay would have to carry more than it does now for FiveM to start: `names` (signin.rs
+/// `rescued_names`) without `carried`; nothing when a critical service is cut that `names` do not cover, or that is cut
+/// through the relay as well: the route would not help.
+pub fn rescue_needed(services: &[Probe], names: &[String], carried: &[String]) -> Vec<String> {
+    let covered = services
+        .iter()
+        .filter(|p| p.critical && !p.ok)
+        .all(|p| names.contains(&p.host) && !carried.contains(&p.host));
+    if !covered {
+        return Vec::new();
+    }
+    names.iter().filter(|h| !carried.contains(h)).cloned().collect()
 }
 
 /// FiveM's address of an object in the update storage (Updater.cpp GetObjectURL): `<updates>/ab/cd/abcd…`,
@@ -504,19 +536,35 @@ async fn probe_once(client: &reqwest::Client, svc: &Service) -> Probe {
         bytes: step.bytes,
         ms: started.elapsed().as_millis().min(u32::MAX as u128) as u32,
         critical: svc.critical,
+        flaky: false,
     }
+}
+
+/// 0.9.8: four more new connections to the update storage after it answered, at once: some is cut (any HTTP answer is fine,
+/// slow is not cut). One that is cut now and then must not pass for a good one.
+async fn cut_now_and_then(url: &str) -> bool {
+    let one = || async {
+        // an own client each time: a connection kept open from before would hide the cut
+        let Ok(fresh) = reqwest::Client::builder().pool_max_idle_per_host(0).connect_timeout(TCP_TIMEOUT).build() else { return false };
+        matches!(fetch(&fresh, url, 0, Instant::now() + PROBE_BUDGET, false).await.problem, Some("tls") | Some("connect"))
+    };
+    let (a, b, c, d) = tokio::join!(one(), one(), one(), one());
+    [a, b, c, d].contains(&true)
 }
 
 /// Asks one service; a fast failure (not a timeout or a stop in the middle) is asked once more.
 pub async fn probe(client: &reqwest::Client, svc: &Service) -> Probe {
     let first = probe_once(client, svc).await;
     let fast = Duration::from_millis(first.ms as u64) < FAST_FAIL;
+    if first.ok && svc.id == "update" && cut_now_and_then(svc.url).await {
+        return Probe { flaky: true, ..first };
+    }
     if first.ok || !fast || matches!(first.problem, Some("timeout") | Some("slow")) {
         return first;
     }
     tokio::time::sleep(Duration::from_millis(400)).await;
     let second = probe_once(client, svc).await;
-    Probe { ms: first.ms + 400 + second.ms, ..second }
+    Probe { ms: first.ms + 400 + second.ms, flaky: second.ok && matches!(first.problem, Some("tls") | Some("connect")), ..second }
 }
 
 /// Some HTTP answer from `url` (HEAD) within 5 seconds.
@@ -635,7 +683,7 @@ pub fn log_lines(r: &Report) -> (String, Vec<String>) {
                 "{} {}: {}{}, {} байт, {} мс",
                 p.id,
                 p.host,
-                p.problem.unwrap_or("ok"),
+                if p.flaky { "ok через раз" } else { p.problem.unwrap_or("ok") },
                 p.status.map(|s| format!(" (HTTP {s})")).unwrap_or_default(),
                 p.bytes,
                 p.ms
@@ -672,6 +720,9 @@ pub fn log_lines(r: &Report) -> (String, Vec<String>) {
         if s.tunnels.is_empty() {
             lines.push("резервный маршрут входа: не настроен".into());
         }
+        if !s.rescue.is_empty() {
+            lines.push(format!("напрямую не отвечает, пойдёт через сервер COLDZ: {}", s.rescue.join(", ")));
+        }
         if let Some(st) = &s.route_stats {
             lines.push(st.clone());
         }
@@ -704,6 +755,7 @@ pub(crate) mod tests {
             bytes: 0,
             ms: 1,
             critical,
+            flaky: false,
         }
     }
 
@@ -804,6 +856,7 @@ pub(crate) mod tests {
                 tunnels: vec![tunnel(relay)],
                 route_stats: None,
                 active,
+                rescue: vec![],
             })
         };
         // update, auth answer; main server, reserve routes
@@ -844,6 +897,18 @@ pub(crate) mod tests {
         assert_eq!(report(true, true, false, up, signin(true, true, true, false)).plan, "go");
         // both: through the reserve route and the sign-in through the COLDZ server
         assert_eq!(report(true, true, false, up, signin(false, true, true, false)).plan, "via");
+        // 0.9.8: only the update storage is cut: through the COLDZ server when a relay answers
+        let rescue = |relay: bool, active: bool| {
+            signin(true, true, relay, active).map(|s| SigninReport { rescue: vec!["cfx-content.akamaized.net".into()], ..s })
+        };
+        assert_eq!(report(false, true, true, up, rescue(true, false)).plan, "via");
+        assert_eq!(report(false, true, true, up, rescue(true, true)).plan, "via");
+        assert_eq!(report(false, true, true, up, rescue(false, false)).plan, "cfx");
+        assert_eq!(report(false, true, true, up, signin(true, true, true, true)).plan, "cfx");
+        assert_eq!(report(false, true, false, Some(false), rescue(true, false)).plan, "server");
+        // it answers now and then, or FiveM has shown its update error: the same
+        assert_eq!(report(true, true, true, up, rescue(true, false)).plan, "via");
+        assert_eq!(report(true, true, true, up, rescue(false, false)).plan, "go");
         // (ж) nothing answers
         assert_eq!(report(false, false, false, Some(false), signin(false, false, false, false)).plan, "offline");
 
@@ -890,7 +955,7 @@ pub(crate) mod tests {
         let g = GroupProbe::of("rockstar", vec![ok.clone(), bad.clone(), ok.clone()]).unwrap();
         assert_eq!((g.ok, g.host.as_str(), g.problem), (false, "b.example", Some("connect")));
         assert_eq!(GroupProbe::of("rockstar", vec![]), None);
-        let r = SigninReport { groups: vec![g], tunnel: None, tunnels: vec![], route_stats: None, active: false, blocked: true };
+        let r = SigninReport { groups: vec![g], tunnel: None, tunnels: vec![], route_stats: None, active: false, rescue: vec![], blocked: true };
         let report = Report {
             verdict: "ok",
             blocking: false,
@@ -1195,6 +1260,7 @@ pub(crate) mod tests {
                 tunnel: Some(t(2, true, None, 99_000)),
                 tunnels: vec![t(1, false, Some("timeout"), 18_000), t(2, true, None, 99_000)],
                 route_stats: Some("работа маршрута через 10.0.0.2:8443: соединений 3".into()),
+                rescue: vec![],
                 active: true,
                 blocked: false,
             }),

@@ -74,6 +74,14 @@ pub struct Setup {
     pub groups: Vec<Group>,
     #[serde(default)]
     pub tunnels: Vec<Tunnel>,
+    /// 0.9.8 (15.12.2026): names the relay carries only for a player whose provider cuts them (`rescued_names`): FiveM's
+    /// update storage, «An error (35, OpenSSL SSL_connect: Connection was reset in connection to cfx-content.akamaized.net)
+    /// occurred while checking the game version». Not a group of `groups`: those go through the relay for everybody who
+    /// signs in through it, and a Cfx.re name there once closed the game (cnl.cfx-services.net, 8-15.12). Missing in
+    /// news.json: the built-in list; `[]` switches it off; a launcher before 0.9.8 does not see it. `check` is not used: the
+    /// service of netcheck.rs `SERVICES` on that host says whether it is cut.
+    #[serde(default)]
+    pub rescue: Option<Vec<Group>>,
 }
 
 /// A DNS name the hosts file and the relay accept: lower-case letters, digits, dots and hyphens, at least one dot.
@@ -147,7 +155,42 @@ pub fn clean(raw: &Setup) -> Setup {
             break;
         }
     }
-    Setup { groups, tunnels }
+    // the same names rules; a name the groups carry already needs no rescue
+    let rescue = raw.rescue.as_ref().map(|list| {
+        let mut seen: Vec<String> = groups.iter().flat_map(|g| g.hosts.iter().cloned()).collect();
+        let mut out: Vec<Group> = Vec::new();
+        for g in list {
+            let id: String = g.id.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(24).collect();
+            let mut hosts = Vec::new();
+            for h in g.hosts.iter().map(|h| h.trim().to_ascii_lowercase()) {
+                if seen.len() < MAX_HOSTS && valid_host(&h) && !seen.contains(&h) {
+                    seen.push(h.clone());
+                    hosts.push(h);
+                }
+            }
+            if !id.is_empty() && !hosts.is_empty() && !out.iter().any(|x| x.id == id) {
+                out.push(Group { id, check: Vec::new(), hosts });
+            }
+        }
+        out
+    });
+    Setup { groups, tunnels, rescue }
+}
+
+/// 0.9.8: every name the relay may carry for a player whose provider cuts it.
+pub fn rescue_hosts(s: &Setup) -> Vec<String> {
+    s.rescue.iter().flatten().flat_map(|g| g.hosts.iter().cloned()).collect()
+}
+
+/// 0.9.8: the names to carry for this player. `cut` — the hosts that do not answer straight now; `carried` — what the route
+/// carries already: those stay, they answer only because it does. A group goes whole.
+pub fn rescued_names(s: &Setup, cut: &[String], carried: &[String]) -> Vec<String> {
+    s.rescue
+        .iter()
+        .flatten()
+        .filter(|g| g.hosts.iter().any(|h| cut.contains(h) || carried.contains(h)))
+        .flat_map(|g| g.hosts.iter().cloned())
+        .collect()
 }
 
 /// Every host of every group, in order: what the hosts file points at the launcher while the route is on. 0.5.7 (Alexander
@@ -282,6 +325,7 @@ mod tests {
                 },
             ],
             tunnels: vec![Tunnel { address: "177.3.198.34:8443".into(), sha256: "ab".repeat(32) }],
+            rescue: None,
         }
     }
 

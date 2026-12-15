@@ -3,6 +3,22 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.8 (15.12.2026)
+
+- Если у вас не открывается FiveM с ошибкой «Error updating FiveM», лаунчер сам проведёт обновление FiveM через сервер COLDZ: просто нажмите «Играть».
+- EN: If FiveM does not open and shows "Error updating FiveM", the launcher now gets the FiveM update through the COLDZ server by itself: just press "Play".
+- ES: Si FiveM no se abre y muestra «Error updating FiveM», el lanzador ahora recibe la actualización de FiveM por el servidor COLDZ: solo pulsa «Jugar».
+- PT-BR: Se o FiveM não abre e mostra «Error updating FiveM», o launcher agora recebe a atualização do FiveM pelo servidor COLDZ: é só clicar em «Jogar».
+- Игрок 15.12 (видео и два скрина): вход через сервер COLDZ включился, но `cfx-content.akamaized.net` идёт напрямую с 8.12
+  (группа `cfx` выключена), а его соединение сбрасывается: «An error (35, OpenSSL SSL_connect: Connection was reset …) occurred
+  while checking the game version». Релеи у него живы: «готов» в проверке связи значит, что 32 КБ и больше с этого же адреса
+  через релей дошли.
+- `signin.rs rescue` (`launcher.config.json`, в `news.json` ключ `signin.rescue`): имена, которые релей несёт только тому, у кого
+  они не отвечают напрямую. Сейчас одно: `cfx-content.akamaized.net`. `netcheck::plan` даёт `via` и тогда, когда режут только
+  его. Блокировка мигает («зашёл раза с пятого»): после удачного ответа ещё 4 соединения (`Probe::flaky`), а если FiveM всё же
+  показал «Error updating FiveM», лаунчер закрывает его и сам запускает снова через сервер COLDZ (`Seen::UpdateFail`,
+  `onFivemUpdateFail`, до 3 раз). Группы `cnl` и `cfx` не тронуты: `cnl` через релей давал «Early-exit trap» (0.9.7). README 7я.
+
 ## 0.9.7 (15.12.2026)
 
 - Меньше вылетов с ошибкой «Early-exit trap» при входе через сервер COLDZ: через него теперь идёт только вход Rockstar, а новый список адресов лаунчер применяет сам при следующем «Играть».

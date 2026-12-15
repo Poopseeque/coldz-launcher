@@ -91,6 +91,14 @@
         "address": "92.118.11.80:8442",
         "sha256": ""
       }
+    ],
+    "rescue": [
+      {
+        "id": "update",
+        "hosts": [
+          "cfx-content.akamaized.net"
+        ]
+      }
     ]
   },
   "proxyCheck": {

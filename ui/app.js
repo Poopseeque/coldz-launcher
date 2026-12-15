@@ -1049,7 +1049,7 @@
       const r = wiz.net;
       if (wiz.checking) { text.textContent = t("net_checking"); }
       else if (!r) { text.textContent = t("net_failed"); text.dataset.state = "bad"; }
-      else if (WIZ_NET[r.plan]) { text.textContent = t(WIZ_NET[r.plan]); text.dataset.state = r.plan === "via" ? "ok" : "bad"; }
+      else if (WIZ_NET[r.plan]) { text.textContent = t(updateOnly(r) ? "net_via_update" : WIZ_NET[r.plan]); text.dataset.state = r.plan === "via" ? "ok" : "bad"; }
       else { text.textContent = t(route === "reserve" ? "net_ok_reserve" : "net_ok"); text.dataset.state = "ok"; }
       next.textContent = t("play");
       next.disabled = wiz.checking;
@@ -1150,6 +1150,31 @@
     }
     trapAuto += 1;
     showFivemMessage("trap_retry", 30000, false, null, t("trap_try", { n: trapAuto + 1, m: max + 1 }));
+    const go = (left) => {
+      if (!busy) play({ auto: true });
+      else if (left > 0) setTimeout(() => go(left - 1), 1000);
+    };
+    setTimeout(() => go(20), 3000);
+  }
+
+  // 0.9.8 (15.12.2026, players in Russia: «зашёл раза с пятого»): FiveM showed «Error updating FiveM» (its update storage is cut at
+  // the provider, now and then). The launcher has closed it (src-tauri/src/lib.rs `watch_trap`): «Играть» again by itself, the
+  // check then sends the update through the COLDZ server (one Windows prompt, the line under «Играть» says so first).
+  function onFivemUpdateFail(p) {
+    const max = (p && p.maxAuto) || 3;
+    const bringUp = () => { appWindow.unminimize().catch(() => {}); appWindow.setFocus().catch(() => {}); };
+    net.report = null;   // the last check said «go»: it has to be made again
+    bringUp();
+    if (!p || p.failed > 0) {
+      showFivemMessage("fivem_close_failed", 120000, true);
+      return;
+    }
+    if (trapAuto >= max) {
+      showFivemMessage("update_gave_up", 120000);
+      return;
+    }
+    trapAuto += 1;
+    showFivemMessage("update_retry", 30000, false, null, t("trap_try", { n: trapAuto + 1, m: max + 1 }));
     const go = (left) => {
       if (!busy) play({ auto: true });
       else if (left > 0) setTimeout(() => go(left - 1), 1000);
@@ -1305,7 +1330,11 @@
   // being down is already in the status above and comes up in the card on «Играть».
   const NET_ADVICE = { offline: "net_offline", cfx: "net_cfx", via: "net_via_short", noroute: "net_noroute_short", via_bad: "via_bad", proxy: "net_proxy_short" };
   function netAdvice(r) {
-    return (r && NET_ADVICE[r.plan]) || null;
+    return updateOnly(r) ? "net_via_update" : (r && NET_ADVICE[r.plan]) || null;
+  }
+  // 0.9.8: "via" because of FiveM's update storage alone (netcheck.rs `SigninReport::rescue`): the sign-in itself answers
+  function updateOnly(r) {
+    return !!(r && r.plan === "via" && r.signin && !r.signin.blocked && (r.signin.rescue || []).length);
   }
 
   // 0.5.7: the sign-in through the COLDZ server (src-tauri/src/signin.rs), by itself on «Играть»: what is going on under the
@@ -1317,6 +1346,7 @@
       if (net.report && net.report.signin) {
         net.report.signin.active = true;
         net.report.signin.blocked = false;
+        net.report.signin.rescue = [];
         net.report.plan = "go";
       }
       return null;
@@ -1391,7 +1421,7 @@
     for (const id of NET_SERVICES) {
       const s = byId[id];
       if (running || !s) line(t("svc_" + id), "wait", "");
-      else line(t("svc_" + id), s.ok ? "ok" : "fail", t(s.ok ? "net_st_ok" : s.problem === "slow" ? "net_st_slow" : "net_st_fail"));
+      else line(t("svc_" + id), s.ok && !s.flaky ? "ok" : "fail", t(s.ok ? (s.flaky ? "net_st_flaky" : "net_st_ok") : s.problem === "slow" ? "net_st_slow" : "net_st_fail"));
     }
     // 0.5.0: the ping to the main server and to every reserve route
     const pings = (r && Array.isArray(r.pings)) ? r.pings : [];
@@ -1446,7 +1476,7 @@
     } else if (!r) {
       text = t("net_failed");
     } else if (TEXT[r.plan]) {
-      text = t(TEXT[r.plan]);
+      text = t(updateOnly(r) ? "net_via_update" : TEXT[r.plan]);
       if (r.plan === "offline") hint = t("net_advice");
       if (r.plan === "via") state = "ok";
     } else {
@@ -2252,6 +2282,7 @@
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
     T.event.listen("fivem-trap", (e) => onFivemTrap(e.payload)).catch(() => {});
+    T.event.listen("fivem-update-fail", (e) => onFivemUpdateFail(e.payload)).catch(() => {});
     T.event.listen("fivem-signin-fail", (e) => onFivemSigninFail(e.payload)).catch(() => {});
     T.event.listen("fivem-idle", () => onFivemIdle()).catch(() => {});
     setTimeout(netfixAtStart, 2500);
@@ -2294,6 +2325,7 @@
   // ?route=none — nothing answers (with ?net=server: the «server_down» card).
   // 0.4.0: ?net=signin — the FiveM sign-in is cut, the COLDZ server answers: «Играть» connects through it by itself (0.5.7);
   // &tunnel=0 — the COLDZ server does not answer either; &route=on — the sign-in through it is already on.
+  // 0.9.8: ?net=update — only FiveM's update storage is cut: «Играть» connects through the COLDZ server too.
   // 0.5.7: &signin=cancel|port|noroute|fail — what goes wrong on «Играть» (the Windows prompt is declined, port 443 is taken,
   // ...); &hold=connect|prompt — stays on that step (screenshots); ?net=proxy — a VPN or proxy on the PC, &net=proxyok — the
   // same, but everything works; &more=1 — «Подробнее» open; ?step=cleanup — the line before Windows asks at start.
@@ -2449,7 +2481,7 @@
         const svc = (id, ok, problem, critical) => ({ id, host: id + ".example", ok, problem: ok ? null : problem, status: ok ? 200 : null, bytes: 0, ms: 120, critical });
         const cut = mode === "blocked" || mode === "offline";
         const services = [
-          svc("update", !cut, mode === "offline" ? "dns" : "slow", true),
+          svc("update", !cut && (mode !== "update" || (signinOn && q.get("tunnel") !== "0")), mode === "offline" ? "dns" : mode === "update" ? "tls" : "slow", true),
           svc("auth", !cut, "tls", true),
           svc("policy", !cut, "timeout", true),
           svc("services", mode !== "offline", "tls", false),
@@ -2459,7 +2491,7 @@
         const server = !["offline", "server", "listserver"].includes(mode) && !routeMode;
         // without ?route the reserve route answers like the main server (the 0.3.4 previews stay as they were)
         const reserve = routeMode === "reserve" ? mode !== "offline" : routeMode === "none" ? false : server;
-        let verdict = { blocked: "cfx_blocked", list: "cfx_blocked", offline: "offline", server: "server_down", listserver: "server_down" }[mode] || "ok";
+        let verdict = { blocked: "cfx_blocked", list: "cfx_blocked", offline: "offline", server: "server_down", listserver: "server_down", update: services[0].ok ? "ok" : "cfx_blocked" }[mode] || "ok";
         if (reserve && (mode === "server" || mode === "listserver")) verdict = mode === "server" ? "ok" : "cfx_blocked";
         if (!server && !reserve && verdict === "ok") verdict = "server_down";
         previewRoute();
@@ -2474,7 +2506,8 @@
           ],
           tunnel: { address: "198.51.100.20:8443", ok: tunnelOk, status: tunnelOk ? 403 : null, bytes: tunnelOk ? 99000 : 0, problem: tunnelOk ? null : "relay", ms: 420 },
           active: signinOn,
-          blocked: signinCut
+          blocked: signinCut,
+          rescue: mode === "update" && !signinOn ? ["cfx-content.akamaized.net"] : []
         };
         const pings = [
           { kind: "main", index: 0, address: "203.0.113.10:30120", ms: server ? (proxy ? 1 : 34) : null },
@@ -2488,9 +2521,9 @@
         else if (down && (signin.blocked ? tunnelOk : !cut)) plan = "server";
         else if (signin.blocked) plan = tunnelOk ? "via" : "noroute";
         else if (signin.active && signin.groups.some((g) => !g.ok)) plan = "via_bad";
-        else if (cut) plan = "cfx";
+        else if (cut || !services[0].ok) plan = signin.rescue.length && tunnelOk ? "via" : "cfx";
         if (proxy && plan !== "go") plan = "proxy";
-        return { verdict, blocking: cut, services, server, reserve, route: data.server_status.route, signin, pings, proxy, plan, ms: 900 };
+        return { verdict, blocking: cut || !services[0].ok, services, server, reserve, route: data.server_status.route, signin, pings, proxy, plan, ms: 900 };
       }
       if (cmd === "fivem_state") return { open: "passed", starting: "starting", stuck: "stuck" }[q.get("run")] || "launch";
       if (cmd === "signin_enable") {

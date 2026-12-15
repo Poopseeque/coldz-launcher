@@ -137,6 +137,43 @@ pub fn processes() -> Vec<Proc> {
     Vec::new()
 }
 
+/// 0.9.8: the title of FiveM's own error window when its update storage does not answer («Error updating FiveM»: «An error
+/// (35, OpenSSL SSL_connect: Connection was reset ...) occurred while checking the game version»). FiveM stands there until the
+/// player closes it and has no log of this start yet.
+pub fn is_update_error(title: &str) -> bool {
+    title.trim_start().starts_with("Error updating ")
+}
+
+/// 0.9.8: FiveM shows that window now.
+#[cfg(windows)]
+pub fn update_error_shown() -> bool {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) != 0 {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+            if is_update_error(&String::from_utf16_lossy(&buf[..n])) {
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                (*(lparam as *mut Vec<u32>)).push(pid);
+            }
+        }
+        1
+    }
+
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe { EnumWindows(Some(collect), &mut pids as *mut Vec<u32> as LPARAM) };
+    // another program's window may be called so: only FiveM's counts
+    !pids.is_empty() && processes().iter().any(|p| pids.contains(&p.pid) && is_fivem(&p.exe))
+}
+
+#[cfg(not(windows))]
+pub fn update_error_shown() -> bool {
+    false
+}
+
 /// Full path of a process exe (fivem.rs: where a running FiveM lives). None — no rights or already gone.
 #[cfg(windows)]
 pub fn exe_path(pid: u32) -> Option<std::path::PathBuf> {

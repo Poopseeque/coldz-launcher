@@ -321,7 +321,12 @@ fn effective_storage() -> Vec<storage::Entry> {
 /// The sign-in hosts and tunnels in use (signin.rs `clean`): from news.json, or the built-in ones.
 fn effective_signin() -> signin::Setup {
     let remote = remote_signin().read().ok().and_then(|g| g.clone());
-    signin::clean(remote.as_ref().unwrap_or(&config().signin))
+    let mut setup = remote.unwrap_or_else(|| config().signin.clone());
+    // 0.9.8: news.json without `rescue` says nothing about it: the built-in names
+    if setup.rescue.is_none() {
+        setup.rescue = config().signin.rescue.clone();
+    }
+    signin::clean(&setup)
 }
 
 /// Reads `serverAddress` from a news file. Missing, empty or invalid = back to the built-in address.
@@ -1300,6 +1305,15 @@ struct SigninFailEvent {
     via: bool,
 }
 
+/// 0.9.8: FiveM showed «Error updating FiveM» after a start and was closed; the window presses «Играть» again (app.js
+/// `onFivemUpdateFail`, at most `max_auto` times in a row), now through the COLDZ server.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct UpdateFailEvent {
+    failed: u32,
+    max_auto: u32,
+}
+
 /// After «Играть» started FiveM (not when the link went into an open FiveM): watch the log of this start on its own
 /// thread; a trap there — close FiveM and tell the window (`fivem-trap`); 0.9.5: the failed sign-in — tell the window
 /// (`fivem-signin-fail`), FiveM stays. Once per start; a newer start stops the older watcher.
@@ -1327,12 +1341,13 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
             }
             let _ = idle_app.emit("fivem-idle", ());
         };
-        let Some(seen) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive, on_idle) else { return };
+        let Some(seen) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive, running::update_error_shown, on_idle) else { return };
         if !trapretry::is_current(gen) {
             return;
         }
         let signature = match seen {
-            trapretry::Seen::Trap(signature) => signature,
+            trapretry::Seen::Trap(signature) => Some(signature),
+            trapretry::Seen::UpdateFail => None,
             trapretry::Seen::SigninFail(line) => {
                 let via = signin_status_now().active;
                 let mut lines = vec![
@@ -1359,6 +1374,20 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
         if let Ok(mut g) = last_launch().lock() {
             *g = None;
         }
+        let Some(signature) = signature else {
+            let carried = carried_names();
+            signin_lock().update_failed = true;
+            let mut lines = vec![
+                format!("обновление FiveM шло {}", if carried.iter().any(|h| h == tunnel::VOLUME_HOST) { "через сервер COLDZ" } else { "напрямую, дальше пойдёт через сервер COLDZ" }),
+                format!("закрыто процессов: {closed}, не закрыто: {failed}"),
+            ];
+            lines.extend(route_stats_line());
+            for log in [search_log_path(&app), net_log_path(&app)].into_iter().flatten() {
+                fivem::write_log(&log, "FiveM: «Error updating FiveM» при запуске, FiveM закрыт", &lines);
+            }
+            let _ = app.emit("fivem-update-fail", UpdateFailEvent { failed, max_auto: trapretry::MAX_AUTO });
+            return;
+        };
         if let Some(log) = search_log_path(&app) {
             fivem::write_log(&log, "FiveM: «Early-exit trap» при загрузке (сбой FiveM), FiveM закрыт", &[
                 format!("подпись: {signature}"),
@@ -1554,6 +1583,7 @@ async fn check_network(app: AppHandle) -> netcheck::Report {
     report.pings = pings;
     // 0.5.7: can the results be believed, and what «Играть» does with them
     report.proxy = !netcheck::answered_here(&report.pings, &effective_proxy_check()).is_empty();
+    note_rescue(&mut report, &effective_signin());
     report.plan = netcheck::plan(&report);
     if let Some(log) = net_log_path(&app) {
         let (title, lines) = netcheck::log_lines(&report);
@@ -1734,6 +1764,11 @@ struct SigninRun {
     active: bool,
     /// The tunnel that answered at the last check.
     tunnel_ok: Option<signin::Tunnel>,
+    /// 0.9.8: the names of signin.rs `rescue` this player needs through the relay (`note_rescue`).
+    rescue: Vec<String>,
+    /// 0.9.8: FiveM has shown «Error updating FiveM» while this launcher runs (`watch_trap`): `rescue` is needed whatever
+    /// the check says.
+    update_failed: bool,
     /// 0.5.7: the elevated copy that stays and takes the block out itself (hosts.rs). None: there is none (the block was
     /// taken over after a crash, or the prompt was confirmed by another Windows account).
     helper: Option<hosts::Helper>,
@@ -1897,7 +1932,46 @@ async fn signin_check_of(setup: &signin::Setup) -> Option<netcheck::SigninReport
         }
         run.tunnel_ok = tunnel_ok;
     }
-    Some(netcheck::SigninReport { blocked: !failed.is_empty() && !active, groups, tunnel, tunnels: all_tunnels, route_stats, active })
+    Some(netcheck::SigninReport {
+        blocked: !failed.is_empty() && !active,
+        groups,
+        tunnel,
+        tunnels: all_tunnels,
+        route_stats,
+        active,
+        rescue: Vec::new(), // `note_rescue`, once the services are known
+    })
+}
+
+/// The names the route carries now (empty: it is off).
+fn carried_names() -> Vec<String> {
+    let run = signin_lock();
+    if run.active { run.forward.as_ref().map(|f| f.hosts.clone()).unwrap_or_default() } else { Vec::new() }
+}
+
+/// 0.9.8: after a check: which names of signin.rs `rescue` this player needs through the relay. Kept for `route_names`; the
+/// report tells `netcheck::plan` when the route has to be turned on (or on again) for them.
+fn note_rescue(report: &mut netcheck::Report, setup: &signin::Setup) {
+    let carried = carried_names();
+    // a VPN or proxy on the PC: the results are not believed, nothing new is taken in
+    let mut cut = if report.proxy { Vec::new() } else { netcheck::cut_hosts(&report.services) };
+    if signin_lock().update_failed {
+        cut.extend(report.services.iter().filter(|p| p.id == "update").map(|p| p.host.clone()));
+    }
+    let names = signin::rescued_names(setup, &cut, &carried);
+    if let Some(s) = report.signin.as_mut() {
+        s.rescue = netcheck::rescue_needed(&report.services, &names, &carried);
+    }
+    signin_lock().rescue = names;
+}
+
+/// What the hosts file points at the launcher: the names of every group (signin.rs `all_hosts`) and, 0.9.8, those of
+/// `rescue` this player needs.
+fn route_names(setup: &signin::Setup) -> Vec<String> {
+    let mut names = signin::all_hosts(setup);
+    let may = signin::rescue_hosts(setup);
+    names.extend(signin_lock().rescue.iter().filter(|h| may.contains(h)).cloned());
+    names
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1948,7 +2022,7 @@ fn signin_stale() -> bool {
         let run = signin_lock();
         if run.active { run.forward.as_ref().map(|f| f.hosts.clone()) } else { None }
     };
-    on.is_some_and(|on| hosts_differ(&on, &signin::all_hosts(&effective_signin())))
+    on.is_some_and(|on| hosts_differ(&on, &route_names(&effective_signin())))
 }
 
 /// Starts (or restarts) the local forwarder for `hosts` through `tunnel` (the other relays of `setup` stand by). Returns the
@@ -2051,7 +2125,8 @@ async fn signin_enable(app: AppHandle) -> Result<SigninStatus, String> {
     }
     let tunnel = pick_tunnel(&setup).await.ok_or_else(|| "no_route".to_string())?;
     // 0.5.7: every group, not only the one that failed (signin.rs `all_hosts`)
-    let hosts = signin::all_hosts(&setup);
+    // 0.9.8: and FiveM's update storage when the provider cuts it
+    let hosts = route_names(&setup);
     let ip = start_forwarder(&setup, tunnel, hosts.clone())?;
     tokio::time::sleep(CONNECT_NOTICE.saturating_sub(shown.elapsed())).await;
     let _ = app.emit("signin-step", "prompt");
@@ -2196,7 +2271,9 @@ async fn signin_resume(app: AppHandle) {
     let same_ip = ip.parse::<std::net::IpAddr>().ok();
     // 0.9.7: a block with another list of names (left by an older list of news.json) is not taken over: it is removed
     // below and «Играть» writes the names in use now
-    let same_names = !hosts_differ(&hosts, &signin::all_hosts(&setup));
+    // 0.9.8: the names of `rescue` in the block stay: this player needed them
+    signin_lock().rescue = signin::rescued_names(&setup, &[], &hosts);
+    let same_names = !hosts_differ(&hosts, &route_names(&setup));
     if wanted_on && !hosts.is_empty() && same_names {
         if let Some(t) = pick_tunnel(&setup).await {
             // the forwarder takes the first free loopback address; it must be the one the block names
@@ -3963,6 +4040,7 @@ mod tests {
                         hosts: vec!["scui.rockstargames.com".into()],
                     }],
                     tunnels: relays.into_iter().map(|address| signin::Tunnel { address, sha256: pin.clone() }).collect(),
+                    rescue: None,
                 })
             };
             let report = |s: Option<netcheck::SigninReport>| {
@@ -4000,7 +4078,7 @@ mod tests {
             };
             let tunnels = both.tunnels.clone();
             let ask = |groups: Vec<signin::Group>| {
-                let s = signin::Setup { groups, tunnels: tunnels.clone() };
+                let s = signin::Setup { groups, tunnels: tunnels.clone(), rescue: None };
                 async move { (signin_check_of(&s).await.unwrap(), s) }
             };
             let (small, big) = (fake(Fake::Answer(403, 1233)).await, fake(Fake::Answer(200, 300_000)).await);
@@ -4101,6 +4179,64 @@ mod tests {
         assert_eq!(sorted(signin::all_hosts(&built_in)), sorted(signin::all_hosts(&setup)), "the built-in names are those of news.json");
         // 0.9.7: and the same names are on: a launcher that never got news.json must not send Cfx.re through the relay
         assert_eq!(sorted(signin::all_hosts(&signin::clean(&built_in))), sorted(signin::all_hosts(&cleaned)), "the built-in names in use are those of news.json");
+    }
+
+    /// 0.9.8 (15.12.2026, a player's video): FiveM's update storage is reset by the provider, everything else answers: the
+    /// relay carries that one name more, for this player only, and not a name of the Cfx.re sign-in with it.
+    #[test]
+    fn a_cut_update_storage_goes_through_the_relay() {
+        const UPDATE: &str = "cfx-content.akamaized.net";
+        let news: serde_json::Value = serde_json::from_str(include_str!("../../news/news.json")).unwrap();
+        let mut setup: signin::Setup = serde_json::from_value(news["signin"].clone()).unwrap();
+        if setup.rescue.is_none() {
+            setup.rescue = config().signin.rescue.clone();
+        }
+        let setup = signin::clean(&setup);
+        assert_eq!(signin::rescue_hosts(&setup), [UPDATE], "never cnl, lambda or policy: through the relay FiveM closes the game");
+        // nobody gets it unasked
+        let usual = signin::all_hosts(&setup);
+        assert!(!usual.contains(&UPDATE.to_string()));
+        let none: Vec<String> = Vec::new();
+        assert!(signin::rescued_names(&setup, &none, &usual).is_empty());
+        assert!(signin::rescued_names(&setup, &["lambda.fivem.net".to_string()], &none).is_empty());
+
+        let probe = |id: &'static str, host: &str, ok: bool| netcheck::Probe {
+            id,
+            host: host.into(),
+            ok,
+            problem: (!ok).then_some("tls"),
+            status: ok.then_some(200),
+            bytes: 0,
+            ms: 5,
+            critical: true,
+            flaky: false,
+        };
+        let cut = [probe("update", UPDATE, false), probe("auth", "lambda.fivem.net", true)];
+        let names = signin::rescued_names(&setup, &netcheck::cut_hosts(&cut), &none);
+        assert_eq!(names, [UPDATE]);
+        assert_eq!(netcheck::rescue_needed(&cut, &names, &none), [UPDATE]);
+        // the route is on without it (it was cut later): still needed
+        assert_eq!(netcheck::rescue_needed(&cut, &names, &usual), [UPDATE]);
+        // carried: it answers through the relay and stays in the list; silent through the relay too: nothing more to offer
+        let mut with = usual.clone();
+        with.push(UPDATE.into());
+        let fine = [probe("update", UPDATE, true)];
+        assert_eq!(signin::rescued_names(&setup, &netcheck::cut_hosts(&fine), &with), [UPDATE]);
+        assert!(netcheck::rescue_needed(&fine, &names, &with).is_empty());
+        assert!(netcheck::rescue_needed(&cut, &names, &with).is_empty());
+        // it answers now and then: FiveM asks once, so it is needed just the same
+        let flaky = [netcheck::Probe { flaky: true, ..probe("update", UPDATE, true) }];
+        assert_eq!(signin::rescued_names(&setup, &netcheck::cut_hosts(&flaky), &none), [UPDATE]);
+        assert_eq!(netcheck::rescue_needed(&flaky, &names, &none), [UPDATE]);
+        // the license is cut as well: the relay does not carry it, no Windows prompt for nothing
+        let both = [probe("update", UPDATE, false), probe("auth", "lambda.fivem.net", false)];
+        assert!(netcheck::rescue_needed(&both, &names, &none).is_empty());
+
+        // news.json can switch it off, and cannot put nonsense into the hosts file
+        let off = signin::clean(&signin::Setup { rescue: Some(vec![]), ..setup.clone() });
+        assert!(signin::rescued_names(&off, &[UPDATE.to_string()], &none).is_empty());
+        let odd = signin::Group { id: "x".into(), check: vec![], hosts: vec!["bad host".into(), "signin.rockstargames.com".into()] };
+        assert_eq!(signin::clean(&signin::Setup { rescue: Some(vec![odd]), ..setup.clone() }).rescue, Some(vec![]));
     }
 
     /// 0.9.7: the route is on with the names of an older news.json.

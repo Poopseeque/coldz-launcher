@@ -136,17 +136,20 @@ pub enum Seen {
     Trap(String),
     /// 0.9.5: FiveM could not sign in (signinfail.rs), FiveM's line. Left open: the window asks the player first.
     SigninFail(String),
+    /// 0.9.8: FiveM's «Error updating FiveM» window (running.rs `update_error_shown`): its update storage does not answer.
+    UpdateFail,
 }
 
 /// Watches the log of the FiveM start made at `since` (blocking: run it on its own thread). `current`: this watcher is
 /// still the newest ([`is_current`]); `fivem_alive`: any FiveM process runs. Returns the first thing seen ([`Seen`]),
-/// once per start; None: nothing within [`WATCH_FOR`], FiveM closed, or a newer start took over. 0.9.5: `on_idle` — once,
+/// once per start (0.9.8: `update_error` — FiveM's update error window is up); None: nothing within [`WATCH_FOR`], FiveM closed, or a newer start took over. 0.9.5: `on_idle` — once,
 /// when FiveM's menu has been up [`IDLE_AFTER`] and the join has not started ([`Idle`]); watching goes on.
 pub fn watch(
     logs_dir: &Path,
     since: SystemTime,
     current: impl Fn() -> bool,
     fivem_alive: impl Fn() -> bool,
+    update_error: impl Fn() -> bool,
     on_idle: impl Fn(),
 ) -> Option<Seen> {
     let started = Instant::now();
@@ -156,6 +159,10 @@ pub fn watch(
         std::thread::sleep(POLL);
         if !current() {
             return None;
+        }
+        // 0.9.8: before any log: FiveM asks for updates first, its log comes later
+        if update_error() {
+            return Some(Seen::UpdateFail);
         }
         // a second earlier than the start: FiveM may create its log in the same second the launcher noted
         let log = log_of_start(&list_logs(logs_dir), since - Duration::from_secs(2));
@@ -262,6 +269,16 @@ mod tests {
         assert!(!e.see(MENU, t0 + Duration::from_secs(120), wait));
     }
 
+    /// 0.9.8: FiveM's update error ends the watch before there is any log.
+    #[test]
+    fn update_error_is_seen_without_a_log() {
+        let dir = std::env::temp_dir().join("coldz-no-such-logs");
+        assert_eq!(watch(&dir, SystemTime::now(), || true, || true, || true, || {}), Some(Seen::UpdateFail));
+        assert!(crate::running::is_update_error("Error updating FiveM"));
+        assert!(!crate::running::is_update_error("FiveM Error"));
+        assert!(!crate::running::is_update_error("Updating FiveM"));
+    }
+
     #[test]
     fn trap_lines() {
         // our dev PC, 10.12.2026 02:05 UTC
@@ -322,7 +339,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz_trap_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         // the first poll sees it is not current and returns at once (after one POLL)
-        assert_eq!(watch(&dir, SystemTime::now(), || false, || true, || {}), None);
+        assert_eq!(watch(&dir, SystemTime::now(), || false, || true, || false, || {}), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -336,7 +353,7 @@ mod tests {
             "[41578] MainThrd/ Error: An exception occurred (c0000005 at 0x140001050) during execution\n[43625] [    DumpServer] Process crash captured. Crash dialog content:\n",
         )
         .unwrap();
-        assert_eq!(watch(&dir, since, || true, || true, || {}), Some(Seen::Trap("0x140001050".into())));
+        assert_eq!(watch(&dir, since, || true, || true, || false, || {}), Some(Seen::Trap("0x140001050".into())));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -355,7 +372,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            watch(&dir, since, || true, || true, || {}),
+            watch(&dir, since, || true, || true, || false, || {}),
             Some(Seen::SigninFail(
                 "OnConnectionError: Failed to connect to authentication services in a reasonable timespan, please try again later.".into()
             ))
