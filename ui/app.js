@@ -1242,6 +1242,7 @@
   // starts of 19 got in), so again after a pause, through the next relay that answers (src-tauri/src/lib.rs `signin_retry`).
   // At most maxAuto times, one count with the trap and the update (trapAuto); then the card «did not help» with the report.
   let authFailMode = "ask";   // "ask" (he turned it off himself) | "via" (gave up, it was on) | "gaveup" (gave up, it was off)
+                              // | "uac" (he said «Нет» to Windows, the rule does not ask again by itself)
   let authFailBusy = false;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function onFivemSigninFail(p) {
@@ -1254,6 +1255,14 @@
     appWindow.setFocus().catch(() => {});
     if (p && p.refused) {
       authFailMode = "ask";
+      openAuthFail();
+      return;
+    }
+    // 0.9.9: he said «Нет» to Windows: an automatic «Играть» would fail the same way without asking; the card says what to do,
+    // and his next «Играть» may ask Windows once more
+    if (!via && uacDeclined) {
+      authFailMode = "uac";
+      uacOnce = true;
       openAuthFail();
       return;
     }
@@ -1292,8 +1301,8 @@
     go(20);
   }
   function openAuthFail() {
-    const ask = authFailMode === "ask";
-    $("authfail-text").textContent = t(ask ? "authfail_text" : authFailMode === "via" ? "authfail_via" : "authfail_gave_up");
+    const ask = authFailMode === "ask" || authFailMode === "uac";   // both: «Включить и запустить снова» / «Не сейчас»
+    $("authfail-text").textContent = t({ ask: "authfail_text", via: "authfail_via", uac: "authfail_uac" }[authFailMode] || "authfail_gave_up");
     $("btn-authfail-go").textContent = t(authFailBusy ? "authfail_closing" : ask ? "authfail_go" : "report_open");
     $("btn-authfail-go").disabled = authFailBusy;
     $("btn-authfail-later").textContent = t(ask ? "authfail_later" : "close");
@@ -1306,14 +1315,16 @@
   }
   async function authFailGo() {
     if (authFailBusy) return;
-    if (authFailMode !== "ask") {
+    if (authFailMode !== "ask" && authFailMode !== "uac") {
       $("authfail").hidden = true;
       openReport();
       return;
     }
     authFailBusy = true;
     openAuthFail();
-    await setSigninAlways(true, true);
+    // uac: the box stays as it was (the launcher's rule), uacOnce lets the «Играть» below ask Windows once more
+    if (authFailMode === "ask") await setSigninAlways(true, true);
+    else uacOnce = true;
     let res = null;
     try { res = await invoke("close_fivem"); } catch (e) { console.warn("close FiveM:", e); }
     const failed = Array.isArray(res) ? Number(res[1]) || 0 : 1;
@@ -1371,9 +1382,14 @@
   // окно Windows, как на «Играть»), снятая сразу выключает; пока стоит, «Играть» включает его и когда вход отвечает
   // напрямую. Ошибка не мешает «Играть»: строка под галочкой и под «Играть» говорит, что случилось.
   let signinNote = null;   // the text key of the last failed try from «Настройки», null — none
+  // 0.9.9: «Нет» to the Windows prompt while the launcher's rule turned the sign-in on (play): not asked by itself again until
+  // the launcher closes; uacOnce — one manual «Играть» after FiveM's failed sign-in may ask once more. ?uac=no in the preview
+  let uacDeclined = !window.__TAURI__ && new URLSearchParams(location.search).get("uac") === "no";
+  let uacOnce = false;
   // 0.9.5: later — only the box (the card of FiveM's failed sign-in: «Играть» right after turns it on, one Windows prompt)
   async function setSigninAlways(on, later) {
     signinNote = null;
+    uacDeclined = false;   // his own click: his choice from now on
     try { prefs = (await invoke("set_signin_always", { on })) || prefs; } catch (e) { console.warn("signin always:", e); }
     renderSettings();
     if (later) return;
@@ -1717,10 +1733,27 @@
     // check said via, FiveM could not sign in or update; Rust remembers it). Asked fresh: the check or FiveM's watcher may
     // have just changed it. Only for a FiveM about to start: an open one has signed in already.
     prefs = (await invoke("get_prefs").catch(() => null)) || prefs;
+    // 0.9.9 (Александр 18.12): the player said «Нет» to Windows while the rule turned it on: until the launcher closes the
+    // prompt does not come by itself any more, neither on «Играть» nor on an automatic one; the line says so. One manual
+    // «Играть» after FiveM's failed sign-in may ask once more (uacOnce). The plan via above asks as before.
+    const byRule = prefs.signinReason === "region" || prefs.signinReason === "needed";
+    const manual = !(opts && opts.auto);
     if (prefs.signinAuto && !signinActive() && !without && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
-      label.textContent = t("via_button");
-      const error = await connectVia();
-      if (error) showFivemMessage(error, 20000);
+      if (byRule && uacDeclined && !(manual && uacOnce)) {
+        netfixError = netfixError || "uac_declined";   // the line after the launch line, below «Играть»
+      } else {
+        if (manual) uacOnce = false;
+        label.textContent = t("via_button");
+        const error = await connectVia();
+        if (error === "via_cancelled" && byRule) {
+          uacDeclined = true;
+          netfixError = netfixError || "uac_declined";
+        } else if (error) {
+          showFivemMessage(error, 20000);
+        } else {
+          uacDeclined = false;
+        }
+      }
     }
     // 0.9.7 (15.12): the route is on with the names of an older news.json (the list changed while the launcher stayed open;
     // 15.12 cnl.cfx-services.net was taken out of it): off and on again with the names in use now, Windows asks once.
@@ -2453,6 +2486,8 @@
       // 0.9.2: ?always=1 — «Всегда входить через сервер COLDZ» стоит
       // 0.9.9: ?always=1|0 — игрок сам поставил или снял галочку; ?auto=region|needed — включится по правилу лаунчера (ПК в
       // России, уже было нужно на этом ПК); без них — не включится (signinReason "off")
+      // 0.9.9: ?auto=region&signin=cancel&card=play — «Нет» в окне Windows: строка под «Играть», второе «Играть» окна не
+      // показывает; ?uac=no — «Нет» уже было (с &authfail=1: карточка сразу, без автоповтора; её кнопка спрашивает ещё раз)
       signinAlways: q.get("always") === "1"
     };
     const autoRule = ["region", "needed"].includes(q.get("auto")) ? q.get("auto") : null;

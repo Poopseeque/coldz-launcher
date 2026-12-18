@@ -4233,6 +4233,56 @@ mod tests {
         assert!(resend.contains("!= running::Decision::PassLink") && !resend.contains("watch_trap"));
     }
 
+    /// 0.9.9 (Alexander 18.12): «Нет» to the Windows prompt while the launcher's rule turned the sign-in on: no prompt by
+    /// itself until the launcher closes, a line under «Играть»; FiveM's failed sign-in: the card at once, no automatic tries.
+    #[test]
+    fn uac_no_under_the_rule() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js").replace("\r\n", "\n");
+        for key in ["uac_declined", "authfail_uac"] {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let low = l.to_lowercase();
+                for bad in ["—", "rockstar", "обход", "vpn", "маршрут", "релей", "http", "галочк", "zapret", "uac"] {
+                    assert!(!low.split_once(": \"").unwrap().1.contains(bad), "{key}: {l}");
+                }
+            }
+            assert!(app.contains(&format!("\"{key}\"")), "{key} is used");
+        }
+        // remembered in the window only: a new launcher asks again
+        assert!(app.contains("let uacDeclined = !window.__TAURI__ && new URLSearchParams(location.search).get(\"uac\") === \"no\";"));
+        assert!(app.contains("let uacOnce = false;"));
+        // «Играть»: only the rule's prompt (region, needed) is held back; the plan via above it asks as before
+        let play = &app[app.find("async function play(opts)").unwrap()..];
+        let play = &play[..play.find("\n  }\n").unwrap()];
+        let at = |what: &str| play.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(play.contains("const byRule = prefs.signinReason === \"region\" || prefs.signinReason === \"needed\";"));
+        assert!(at("netRes.plan === \"via\"") < at("const byRule"));
+        let rule = &play[at("if (prefs.signinAuto && !signinActive() && !without")..];
+        let rule = &rule[..rule.find("\n    }\n").unwrap()];
+        let at = |what: &str| rule.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("if (byRule && uacDeclined && !(manual && uacOnce))") < at("const error = await connectVia();"));
+        assert!(at("if (manual) uacOnce = false;") < at("const error = await connectVia();"));
+        assert!(at("const error = await connectVia();") < at("if (error === \"via_cancelled\" && byRule)"));
+        assert!(at("if (error === \"via_cancelled\" && byRule)") < at("uacDeclined = true;"));
+        assert_eq!(rule.matches("\"uac_declined\"").count(), 2);
+        // FiveM could not sign in after «Нет»: the card at once (not «refused»: his own box; not via: the route is on)
+        let fail = &app[app.find("function onFivemSigninFail(p)").unwrap()..];
+        let fail = &fail[..fail.find("\n  }\n").unwrap()];
+        let at = |what: &str| fail.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("p.refused") < at("if (!via && uacDeclined)") && at("if (!via && uacDeclined)") < at("trapAuto >= max"));
+        assert!(at("authFailMode = \"uac\";") < at("uacOnce = true;"));
+        // its button: FiveM closed, «Играть» asks Windows once more; the box in «Настройки» stays as it was
+        let go = &app[app.find("async function authFailGo()").unwrap()..];
+        let go = &go[..go.find("\n  }\n").unwrap()];
+        assert!(go.contains("if (authFailMode === \"ask\") await setSigninAlways(true, true);\n    else uacOnce = true;"));
+        assert!(go.contains("if (!busy) play();"));
+        // his own click on the box: his choice from now on
+        let set = &app[app.find("async function setSigninAlways(on, later)").unwrap()..];
+        assert!(set[..set.find("\n  }\n").unwrap()].contains("uacDeclined = false;"));
+    }
+
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.
     #[test]
     fn no_questions_in_the_window() {
