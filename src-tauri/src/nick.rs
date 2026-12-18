@@ -102,7 +102,15 @@ pub struct Settings {
     /// 0.9.2: «Всегда входить через сервер COLDZ» (signin.rs): «Играть» turns the sign-in through the COLDZ server on even
     /// when the sign-in answers straight (the game closes a few minutes after the sign-in when the player's network lets only
     /// some addresses through). False for settings.json of older versions.
+    /// 0.9.9: what the box says only when the player chose himself (`signin_chosen`, signinauto.rs `chosen`).
     pub signin_always: bool,
+    /// 0.9.9: the player clicked «Всегда входить через сервер COLDZ» himself: `signin_always` is his choice, on or off, and
+    /// the launcher's own rules (signinauto.rs) do not count. False until he clicks; settings.json of 0.9.2–0.9.8 with
+    /// `signinAlways: true` count as chosen (signinauto.rs `chosen`).
+    pub signin_chosen: bool,
+    /// 0.9.9: the sign-in through the COLDZ server has been needed on this PC once (the check said `via`, FiveM could not sign
+    /// in or could not update): «Играть» turns it on by itself from then on (lib.rs `mark_signin_needed`).
+    pub signin_needed: bool,
 }
 
 pub fn load(path: &Path) -> Settings {
@@ -227,7 +235,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz-nick-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into(), wizard_done: true, signin_always: true };
+        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into(), wizard_done: true, signin_always: true, signin_chosen: true, signin_needed: true };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"fivemPath\""));
@@ -245,6 +253,20 @@ mod tests {
         // settings.json of 0.3.0–0.3.1 (no fivemPath) still loads: the nick and id stay
         std::fs::write(&path, r#"{"nick":"Снег","launcherId":"abc"}"#).unwrap();
         assert_eq!(load(&path), Settings { nick: "Снег".into(), launcher_id: "abc".into(), ..Default::default() });
+        // 0.9.9: settings.json of 0.9.2–0.9.8: the ticked box was the player's choice (true/true), the unticked one only the
+        // default (not chosen: the launcher's rules apply)
+        std::fs::write(&path, r#"{"nick":"Снег","signinAlways":true}"#).unwrap();
+        let ticked = load(&path);
+        assert!(crate::signinauto::chosen(ticked.signin_chosen, ticked.signin_always) && ticked.signin_always && !ticked.signin_needed);
+        assert_eq!(crate::signinauto::decide(ticked.signin_chosen, ticked.signin_always, false, false), (true, crate::signinauto::Reason::Chosen));
+        std::fs::write(&path, r#"{"nick":"Снег","signinAlways":false,"wizardDone":true}"#).unwrap();
+        let unticked = load(&path);
+        assert!(!crate::signinauto::chosen(unticked.signin_chosen, unticked.signin_always));
+        assert_eq!(crate::signinauto::decide(unticked.signin_chosen, unticked.signin_always, false, true), (true, crate::signinauto::Reason::Region));
+        // saved by 0.9.9: both new keys are written
+        save(&path, &Settings { signin_chosen: true, signin_needed: true, ..Default::default() }).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"signinChosen\": true") && text.contains("\"signinNeeded\": true") && text.contains("\"signinAlways\": false"));
         std::fs::write(&path, "{broken").unwrap();
         assert_eq!(load(&path), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);

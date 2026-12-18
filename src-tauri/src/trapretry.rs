@@ -13,7 +13,9 @@
 //! the player closing FiveM) is left alone.
 //!
 //! 0.9.5: the same watcher also sees FiveM's failed sign-in (signinfail.rs) and stops there: no automatic «Играть», the
-//! window asks the player (lib.rs `fivem-signin-fail`).
+//! window asks the player (lib.rs `fivem-signin-fail`). 0.9.9: the window asks only a player who turned the sign-in through
+//! the COLDZ server off himself; otherwise it closes FiveM and presses «Играть» again (with the sign-in through the COLDZ
+//! server, the next relay when it was on already), within the same [`MAX_AUTO`] as the trap.
 //!
 //! The pure part (what a log line means, which log belongs to this start) is tested here; the loop only reads files.
 //!
@@ -25,6 +27,10 @@
 //! nickname` (its interface has read the account); a join writes `OnConnectionProgress` within seconds (our PC: 3–5 s).
 //! Nothing of the join [`IDLE_AFTER`] after the menu: the window says once to press F8 and paste `connect <address>`
 //! (app.js `fivem-idle`, the line is already in the clipboard).
+//!
+//! 0.9.9 (Alexander 18.12: «всё… должно происходить само»): the first time ([`IDLE_AFTER`] after the menu) the window sends
+//! the link into the open FiveM once more by itself (lib.rs `resend_link`); still nothing [`IDLE_AFTER`] later — a second
+//! `fivem-idle`, and only then F8 + connect ([`IDLE_TELLS`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,6 +51,8 @@ const TAIL: u64 = 96 * 1024;
 /// 0.9.5: FiveM's menu is up this long and the join has not started: tell the player once (our PC: the join starts 3–5 s
 /// after the menu; a slow PC or a busy Cfx.re ticket service — a few times that).
 pub const IDLE_AFTER: Duration = Duration::from_secs(60);
+/// 0.9.9: how many times «the menu is up, the join is not» is told per start: 1 — the link once more, 2 — F8 + connect.
+pub const IDLE_TELLS: u32 = 2;
 
 /// 0.9.5: FiveM's interface is up (it has read the account: the menu shows).
 pub fn menu_up(text: &str) -> bool {
@@ -134,7 +142,8 @@ pub fn is_current(gen: u64) -> bool {
 pub enum Seen {
     /// The trap, its signature, once FiveM wrote the dump (or [`DUMP_WAIT`] passed).
     Trap(String),
-    /// 0.9.5: FiveM could not sign in (signinfail.rs), FiveM's line. Left open: the window asks the player first.
+    /// 0.9.5: FiveM could not sign in (signinfail.rs), FiveM's line. Left open: the window decides (0.9.9: closes it and
+    /// starts again, or asks the player who turned the sign-in through the COLDZ server off).
     SigninFail(String),
     /// 0.9.8: FiveM's «Error updating FiveM» window (running.rs `update_error_shown`): its update storage does not answer.
     UpdateFail,
@@ -143,14 +152,15 @@ pub enum Seen {
 /// Watches the log of the FiveM start made at `since` (blocking: run it on its own thread). `current`: this watcher is
 /// still the newest ([`is_current`]); `fivem_alive`: any FiveM process runs. Returns the first thing seen ([`Seen`]),
 /// once per start (0.9.8: `update_error` — FiveM's update error window is up); None: nothing within [`WATCH_FOR`], FiveM closed, or a newer start took over. 0.9.5: `on_idle` — once,
-/// when FiveM's menu has been up [`IDLE_AFTER`] and the join has not started ([`Idle`]); watching goes on.
+/// when FiveM's menu has been up [`IDLE_AFTER`] and the join has not started ([`Idle`]); watching goes on. 0.9.9: `on_idle(n)`
+/// up to [`IDLE_TELLS`] times, [`IDLE_AFTER`] apart, `n` from 1.
 pub fn watch(
     logs_dir: &Path,
     since: SystemTime,
     current: impl Fn() -> bool,
     fivem_alive: impl Fn() -> bool,
     update_error: impl Fn() -> bool,
-    on_idle: impl Fn(),
+    on_idle: impl Fn(u32),
 ) -> Option<Seen> {
     let started = Instant::now();
     let mut found: Option<(String, Instant)> = None;
@@ -185,8 +195,8 @@ pub fn watch(
             found = Some((sig, Instant::now()));
             continue;
         }
-        if idle.see(&text, Instant::now(), IDLE_AFTER) {
-            on_idle();
+        if let Some(n) = idle.see(&text, Instant::now(), IDLE_AFTER) {
+            on_idle(n);
         }
         if started.elapsed() >= GONE_GRACE && !fivem_alive() {
             return None;
@@ -201,23 +211,28 @@ pub fn watch(
 pub struct Idle {
     menu_at: Option<Instant>,
     joined: bool,
-    told: bool,
+    told: u32,
 }
 
 impl Idle {
-    /// One look at the end of the log at `now`: true once, when the menu has been up `after` and no join was seen.
-    pub fn see(&mut self, text: &str, now: Instant, after: Duration) -> bool {
+    /// One look at the end of the log at `now`: Some(n) when the menu has been up `after` × n and no join was seen, n = 1
+    /// and (0.9.9, the link sent once more did not help) n = 2 ([`IDLE_TELLS`]); each n once.
+    pub fn see(&mut self, text: &str, now: Instant, after: Duration) -> Option<u32> {
         if join_started(text) {
             self.joined = true;
         }
         if self.menu_at.is_none() && menu_up(text) {
             self.menu_at = Some(now);
         }
-        let due = !self.joined && !self.told && self.menu_at.is_some_and(|at| now.duration_since(at) >= after);
-        if due {
-            self.told = true;
+        if self.joined || self.told >= IDLE_TELLS {
+            return None;
         }
-        due
+        let next = self.told + 1;
+        let due = self.menu_at.is_some_and(|at| now.duration_since(at) >= after * next);
+        if due {
+            self.told = next;
+        }
+        due.then_some(next)
     }
 }
 
@@ -245,13 +260,35 @@ mod tests {
         let wait = Duration::from_secs(60);
         let mut i = Idle::default();
         // FiveM still loading: no menu, nothing to say however long
-        assert!(!i.see("[1] MainThrd/ Loading content XML", at(0), wait));
-        assert!(!i.see("[1] MainThrd/ Loading content XML", at(300), wait));
-        // the menu is up; 59 s later still quiet, at 60 s — once
-        assert!(!i.see(MENU, at(300), wait));
-        assert!(!i.see(MENU, at(359), wait));
-        assert!(i.see(MENU, at(360), wait));
-        assert!(!i.see(MENU, at(400), wait));
+        assert_eq!(i.see("[1] MainThrd/ Loading content XML", at(0), wait), None);
+        assert_eq!(i.see("[1] MainThrd/ Loading content XML", at(300), wait), None);
+        // the menu is up; 59 s later still quiet, at 60 s — the first time (0.9.9: the link once more)
+        assert_eq!(i.see(MENU, at(300), wait), None);
+        assert_eq!(i.see(MENU, at(359), wait), None);
+        assert_eq!(i.see(MENU, at(360), wait), Some(1));
+        assert_eq!(i.see(MENU, at(400), wait), None);
+        // 0.9.9: still no join a minute later — the second time (F8 + connect), and never again
+        assert_eq!(i.see(MENU, at(419), wait), None);
+        assert_eq!(i.see(MENU, at(420), wait), Some(2));
+        assert_eq!(i.see(MENU, at(480), wait), None);
+        assert_eq!(i.see(MENU, at(3000), wait), None);
+    }
+
+    /// 0.9.9: the link sent once more worked: the join starts after the first time, the second never comes.
+    #[test]
+    fn the_link_once_more_then_the_join() {
+        let t0 = Instant::now();
+        let wait = Duration::from_secs(60);
+        let mut i = Idle::default();
+        assert_eq!(i.see(MENU, t0, wait), None);
+        assert_eq!(i.see(MENU, t0 + wait, wait), Some(1));
+        assert_eq!(i.see(&format!("{MENU}\n{JOIN}"), t0 + Duration::from_secs(75), wait), None);
+        assert_eq!(i.see("[2] MainThrd/ Verifying z_icons", t0 + Duration::from_secs(200), wait), None);
+        // both times late (the launcher looked only now): one at a time, the first first
+        let mut late = Idle::default();
+        assert_eq!(late.see(MENU, t0, wait), None);
+        assert_eq!(late.see(MENU, t0 + Duration::from_secs(500), wait), Some(1));
+        assert_eq!(late.see(MENU, t0 + Duration::from_secs(502), wait), Some(2));
     }
 
     #[test]
@@ -259,21 +296,21 @@ mod tests {
         let t0 = Instant::now();
         let wait = Duration::from_secs(60);
         let mut i = Idle::default();
-        assert!(!i.see(&format!("{MENU}\n{JOIN}"), t0, wait));
+        assert_eq!(i.see(&format!("{MENU}\n{JOIN}"), t0, wait), None);
         // later the end of the log is all game loading: neither the menu nor the join is in it any more
-        assert!(!i.see("[2] MainThrd/ Verifying z_icons", t0 + Duration::from_secs(600), wait));
+        assert_eq!(i.see("[2] MainThrd/ Verifying z_icons", t0 + Duration::from_secs(600), wait), None);
         // the join's error window is a join too
         let mut e = Idle::default();
-        assert!(!e.see(MENU, t0, wait));
-        assert!(!e.see("[3] OnConnectionError: Failed to fetch /info.json", t0 + Duration::from_secs(30), wait));
-        assert!(!e.see(MENU, t0 + Duration::from_secs(120), wait));
+        assert_eq!(e.see(MENU, t0, wait), None);
+        assert_eq!(e.see("[3] OnConnectionError: Failed to fetch /info.json", t0 + Duration::from_secs(30), wait), None);
+        assert_eq!(e.see(MENU, t0 + Duration::from_secs(120), wait), None);
     }
 
     /// 0.9.8: FiveM's update error ends the watch before there is any log.
     #[test]
     fn update_error_is_seen_without_a_log() {
         let dir = std::env::temp_dir().join("coldz-no-such-logs");
-        assert_eq!(watch(&dir, SystemTime::now(), || true, || true, || true, || {}), Some(Seen::UpdateFail));
+        assert_eq!(watch(&dir, SystemTime::now(), || true, || true, || true, |_| {}), Some(Seen::UpdateFail));
         assert!(crate::running::is_update_error("Error updating FiveM"));
         assert!(!crate::running::is_update_error("FiveM Error"));
         assert!(!crate::running::is_update_error("Updating FiveM"));
@@ -339,7 +376,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz_trap_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         // the first poll sees it is not current and returns at once (after one POLL)
-        assert_eq!(watch(&dir, SystemTime::now(), || false, || true, || false, || {}), None);
+        assert_eq!(watch(&dir, SystemTime::now(), || false, || true, || false, |_| {}), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -353,7 +390,7 @@ mod tests {
             "[41578] MainThrd/ Error: An exception occurred (c0000005 at 0x140001050) during execution\n[43625] [    DumpServer] Process crash captured. Crash dialog content:\n",
         )
         .unwrap();
-        assert_eq!(watch(&dir, since, || true, || true, || false, || {}), Some(Seen::Trap("0x140001050".into())));
+        assert_eq!(watch(&dir, since, || true, || true, || false, |_| {}), Some(Seen::Trap("0x140001050".into())));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -372,7 +409,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            watch(&dir, since, || true, || true, || false, || {}),
+            watch(&dir, since, || true, || true, || false, |_| {}),
             Some(Seen::SigninFail(
                 "OnConnectionError: Failed to connect to authentication services in a reasonable timespan, please try again later.".into()
             ))

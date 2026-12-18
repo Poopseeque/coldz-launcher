@@ -10,6 +10,12 @@
 //! click: tick the box, close FiveM, «Играть» again (app.js `onFivemSigninFail`). Nothing is done without the click: the
 //! Windows prompt of the sign-in through the COLDZ server must follow the player's own click.
 //!
+//! 0.9.9 (Alexander 18.12: «всё, что сейчас кнопки и галочки, должно происходить само»): the click is asked only of a
+//! player who turned the sign-in through the COLDZ server off himself (signinauto.rs `refused`). Everybody else: the
+//! launcher remembers it is needed on this PC, closes FiveM and presses «Играть» itself, which turns it on (the Windows
+//! prompt comes after the line that announces it, as with «Error updating FiveM» in 0.9.8); it was on already — again after
+//! a pause, through the next relay that answers. At most trapretry.rs `MAX_AUTO` times (README 8).
+//!
 //! What FiveM writes (a player's `CitizenFX_log_2026-12-07T203718.log`, E:/COLDZ-work/краши_0712): while it waits, a
 //! progress line every ~0.1 s, `UV loop: httpClient/ OnConnectionProgress: Connecting to authentication services. Please
 //! wait..` (a slow but working sign-in writes it too: not the failure), then once

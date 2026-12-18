@@ -19,10 +19,11 @@
   let fivemMessage = null;   // { key, until }
   let busy = false;
   // 10.12.2026 (src-tauri/src/trapretry.rs): automatic «Играть» after FiveM's «Early-exit trap», counted since the last
-  // «Играть» the player pressed himself
+  // «Играть» the player pressed himself. 0.9.8: also after «Error updating FiveM», 0.9.9: and after FiveM's failed sign-in:
+  // one count for all three, cleared only by a «Играть» of the player (no loop)
   let trapAuto = 0;
   // 0.9.5 (src-tauri/src/signinfail.rs): FiveM wrote «Failed to connect to authentication services» after this «Играть»:
-  // the card once per start (a new «Играть» clears it)
+  // once per start (every «Играть» clears it, 0.9.9 also the automatic one: the next start may fail again and be retried)
   let signinFailSeen = false;
   let address = "";          // address in use ("" = not published yet)
   let route = null;          // 0.3.5: "main" | "reserve" | "none" | null (src-tauri/src/route.rs)
@@ -612,9 +613,13 @@
     $("netfix-state").hidden = !state;
     if (state) $("netfix-state").textContent = t(state);
     // 0.9.2: «Всегда входить через сервер COLDZ»: what it is doing now, or what went wrong at the last try
-    $("pref-signin").checked = !!prefs.signinAlways;
+    // 0.9.9 (src-tauri/src/signinauto.rs): the box shows what «Играть» does (signinAuto), the player's choice or the launcher's
+    // rule (the PC is in Russia, or it was needed here); under it one line: «turns on by itself», or the hint of 0.9.2
+    $("pref-signin").checked = !!prefs.signinAuto;
+    const byRule = prefs.signinAuto && prefs.signinReason !== "chosen";
+    $("pref-signin-hint").textContent = t(byRule ? "pref_signin_auto" : "pref_signin_hint");
     const via = viaStep === "connect" ? "via_button" : viaStep === "prompt" ? "via_prompt" : viaStopping || signinNote
-      || (signinActive() ? "signin_always_on" : prefs.signinAlways ? "signin_always_waits" : null);
+      || (signinActive() ? "signin_always_on" : prefs.signinAuto ? "signin_always_waits" : null);
     $("signin-state").hidden = !via;
     if (via) $("signin-state").textContent = t(via);
   }
@@ -732,7 +737,9 @@
     refreshFivem();
   }
   // 0.5.0: «Сворачивать в трей»; the tray menu speaks the window's language
-  let prefs = { tray: false, texBudget: true, texBudgetMode: "auto", texBudgetLevel: 0, gfxPreset: "", signinAlways: false };
+  // 0.9.9: signinAuto, signinReason — whether «Играть» turns the sign-in through the COLDZ server on, and why
+  // (src-tauri/src/signinauto.rs: "chosen" | "needed" | "region" | "off")
+  let prefs = { tray: false, texBudget: true, texBudgetMode: "auto", texBudgetLevel: 0, gfxPreset: "", signinAlways: false, signinAuto: false, signinReason: "off" };
   async function setTray(on) {
     try { prefs = (await invoke("set_tray", { on, open: t("tray_open"), quit: t("tray_quit") })) || prefs; } catch (e) { console.warn("tray:", e); }
     renderSettings();
@@ -1051,6 +1058,11 @@
       else if (!r) { text.textContent = t("net_failed"); text.dataset.state = "bad"; }
       else if (WIZ_NET[r.plan]) { text.textContent = t(updateOnly(r) ? "net_via_update" : WIZ_NET[r.plan]); text.dataset.state = r.plan === "via" ? "ok" : "bad"; }
       else { text.textContent = t(route === "reserve" ? "net_ok_reserve" : "net_ok"); text.dataset.state = "ok"; }
+      // 0.9.9: «Играть» will turn the sign-in through the COLDZ server on by itself (src-tauri/src/signinauto.rs): say so,
+      // nothing to tick
+      if (!wiz.checking && r && r.plan === "go" && prefs.signinAuto && !(r.signin && r.signin.active)) {
+        text.textContent += " " + t("wizard_net_auto");
+      }
       next.textContent = t("play");
       next.disabled = wiz.checking;
       if (!wiz.checking) { x1.hidden = false; x1.textContent = t("wizard_net_again"); }
@@ -1185,8 +1197,22 @@
   // 0.9.5 (11.12.2026, a player from Moscow: «через лаунчер не заходит и интерфейс не грузит»): FiveM's menu has been up a
   // minute after «Играть» and the join has not started (src-tauri/src/trapretry.rs `Idle`). His empty server list is the
   // list cut by the provider, the join does not need it: one line with F8 + connect, and the window comes up.
-  function onFivemIdle() {
-    if (busy || (fivemMessage && Date.now() < fivemMessage.until)) return;
+  // 0.9.9: the first time (p.n 1) the launcher sends the link into the open FiveM once more by itself, the way «Играть» does
+  // when FiveM is open (src-tauri/src/lib.rs `resend_link`: no check, no new start), and only says so; a minute later still
+  // nothing (p.n 2), or FiveM is not open with its window — F8 + connect as before.
+  async function onFivemIdle(p) {
+    const n = (p && p.n) || 1;
+    const shown = fivemMessage && Date.now() < fivemMessage.until && fivemMessage.key !== "idle_resend" && !fivemMessage.key.startsWith("launched");
+    if (busy || shown) return;
+    if (n === 1) {
+      try {
+        await invoke("resend_link");
+        showFivemMessage("idle_resend", 55000);
+        return;
+      } catch (e) {
+        console.warn("link once more:", e);
+      }
+    }
     showFivemMessage("idle_join", 180000);
     appWindow.unminimize().catch(() => {});
     appWindow.setFocus().catch(() => {});
@@ -1209,21 +1235,68 @@
   // card. Off: «Включить и запустить снова» ticks «Всегда входить через сервер COLDZ» (the same box as in «Настройки»),
   // closes FiveM and presses «Играть»: the Windows prompt follows the player's click, never comes by itself. On already: it
   // did not help this time, try again in a minute, the report for support.
-  let authFailVia = false;
+  // 0.9.9 (Александр 18.12: «всё… должно происходить само»; players did not know the box): no question any more, unless the
+  // player turned the sign-in through the COLDZ server off himself (p.refused: the card of 0.9.5). Otherwise the launcher
+  // closes FiveM and presses «Играть» again by itself: it was off — Rust has remembered it is needed here, «Играть» turns it
+  // on (one Windows prompt, the line says so first); it was on — FiveM waits for the sign-in 5 s only (a player 13.12: 16
+  // starts of 19 got in), so again after a pause, through the next relay that answers (src-tauri/src/lib.rs `signin_retry`).
+  // At most maxAuto times, one count with the trap and the update (trapAuto); then the card «did not help» with the report.
+  let authFailMode = "ask";   // "ask" (he turned it off himself) | "via" (gave up, it was on) | "gaveup" (gave up, it was off)
   let authFailBusy = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function onFivemSigninFail(p) {
     if (signinFailSeen) return;
     signinFailSeen = true;
-    authFailVia = !!(p && p.via);
+    const via = !!(p && p.via);
+    const max = (p && p.maxAuto != null) ? p.maxAuto : 3;
+    net.report = null;   // the last check said «go»: it has to be made again
     appWindow.unminimize().catch(() => {});
     appWindow.setFocus().catch(() => {});
-    openAuthFail();
+    if (p && p.refused) {
+      authFailMode = "ask";
+      openAuthFail();
+      return;
+    }
+    if (trapAuto >= max) {
+      authFailMode = via ? "via" : "gaveup";
+      openAuthFail();
+      return;
+    }
+    trapAuto += 1;
+    retrySignin(via, max);
+  }
+  async function retrySignin(via, max) {
+    const attempt = trapAuto;
+    showFivemMessage(via ? "authfail_retry_via" : "authfail_retry", 60000, false, null, t("trap_try", { n: attempt + 1, m: max + 1 }));
+    const closedAt = Date.now();
+    let res = null;
+    try { res = await invoke("close_fivem"); } catch (e) { console.warn("close FiveM:", e); }
+    const failed = Array.isArray(res) ? Number(res[1]) || 0 : 1;
+    if (failed > 0) {
+      showFivemMessage("fivem_close_failed", 120000, true);
+      return;
+    }
+    // FiveM's processes take a moment to go; «Играть» would see it still starting: up to 15 s
+    for (let i = 0; i < 30; i++) {
+      if ((await invoke("fivem_state").catch(() => "launch")) === "launch") break;
+      await sleep(500);
+    }
+    // the attempt in net-check.log; the route on: the next relay that answers takes over
+    await invoke("signin_retry", { attempt, max }).catch(() => null);
+    // it was on: a pause before FiveM asks again (5–10 s in all); off: «Играть» turns it on, the prompt is pause enough
+    await sleep(Math.max(0, (via ? 8000 : 2000) - (Date.now() - closedAt)));
+    const go = (left) => {
+      if (!busy) play({ auto: true });
+      else if (left > 0) setTimeout(() => go(left - 1), 1000);
+    };
+    go(20);
   }
   function openAuthFail() {
-    $("authfail-text").textContent = t(authFailVia ? "authfail_via" : "authfail_text");
-    $("btn-authfail-go").textContent = t(authFailBusy ? "authfail_closing" : authFailVia ? "report_open" : "authfail_go");
+    const ask = authFailMode === "ask";
+    $("authfail-text").textContent = t(ask ? "authfail_text" : authFailMode === "via" ? "authfail_via" : "authfail_gave_up");
+    $("btn-authfail-go").textContent = t(authFailBusy ? "authfail_closing" : ask ? "authfail_go" : "report_open");
     $("btn-authfail-go").disabled = authFailBusy;
-    $("btn-authfail-later").textContent = t(authFailVia ? "close" : "authfail_later");
+    $("btn-authfail-later").textContent = t(ask ? "authfail_later" : "close");
     $("btn-authfail-later").disabled = authFailBusy;
     $("authfail").hidden = false;
     $("btn-authfail-go").focus();
@@ -1233,7 +1306,7 @@
   }
   async function authFailGo() {
     if (authFailBusy) return;
-    if (authFailVia) {
+    if (authFailMode !== "ask") {
       $("authfail").hidden = true;
       openReport();
       return;
@@ -1458,7 +1531,7 @@
         else if (si.active) line(t("svc_via"), "ok", t("net_route_on"));
         // 0.9.5 (a player 11.12 read the green «готов» as «on»): answers but off, grey; the box in «Настройки» is ticked:
         // it turns on with «Играть»
-        else if (si.tunnel.ok) line(t("svc_via"), "none", t(prefs.signinAlways ? "net_route_waits" : "net_route_ready_off"));
+        else if (si.tunnel.ok) line(t("svc_via"), "none", t(prefs.signinAuto ? "net_route_waits" : "net_route_ready_off"));
         else line(t("svc_via"), "fail", t("net_route_fail"));
       }
     }
@@ -1639,7 +1712,12 @@
     }
     // 0.9.2: «Всегда входить через сервер COLDZ»: also when the sign-in answers straight. A failure does not stop «Играть»
     // (the sign-in answers straight): the line under it says what happened.
-    if (prefs.signinAlways && !signinActive() && !without) {
+    // 0.9.9 (Александр 18.12: «всё… должно происходить само», src-tauri/src/signinauto.rs): the box is not needed for that any
+    // more. Until the player clicks it himself, the launcher's rule says: the PC is in Russia, or it was needed here once (the
+    // check said via, FiveM could not sign in or update; Rust remembers it). Asked fresh: the check or FiveM's watcher may
+    // have just changed it. Only for a FiveM about to start: an open one has signed in already.
+    prefs = (await invoke("get_prefs").catch(() => null)) || prefs;
+    if (prefs.signinAuto && !signinActive() && !without && (await invoke("fivem_state").catch(() => "launch")) === "launch") {
       label.textContent = t("via_button");
       const error = await connectVia();
       if (error) showFivemMessage(error, 20000);
@@ -2284,7 +2362,7 @@
     T.event.listen("fivem-trap", (e) => onFivemTrap(e.payload)).catch(() => {});
     T.event.listen("fivem-update-fail", (e) => onFivemUpdateFail(e.payload)).catch(() => {});
     T.event.listen("fivem-signin-fail", (e) => onFivemSigninFail(e.payload)).catch(() => {});
-    T.event.listen("fivem-idle", () => onFivemIdle()).catch(() => {});
+    T.event.listen("fivem-idle", (e) => onFivemIdle(e.payload)).catch(() => {});
     setTimeout(netfixAtStart, 2500);
     // 0.8.0: the numbers of the tiles: the preset and the video memory at once, the PC check and the cache size a little later
     // (only reads; after the connection check, so the start is not slower)
@@ -2373,8 +2451,13 @@
       texBudgetLevel: Number(q.get("level") || 0),
       gfxPreset: ["potato", "medium", "good"].includes(q.get("preset")) ? q.get("preset") : "",
       // 0.9.2: ?always=1 — «Всегда входить через сервер COLDZ» стоит
+      // 0.9.9: ?always=1|0 — игрок сам поставил или снял галочку; ?auto=region|needed — включится по правилу лаунчера (ПК в
+      // России, уже было нужно на этом ПК); без них — не включится (signinReason "off")
       signinAlways: q.get("always") === "1"
     };
+    const autoRule = ["region", "needed"].includes(q.get("auto")) ? q.get("auto") : null;
+    gfxPrefs.signinAuto = q.get("always") === "1" || (!q.get("always") && !!autoRule);
+    gfxPrefs.signinReason = q.get("always") ? "chosen" : autoRule || "off";
     let cacheBytes = q.get("cache") === "0" ? 0 : 46176812441;
     // 0.6.0: ?netfix=on (включена в настройках) | run (уже работает) | external | cancel | driver | network; &hold=download|prompt
     // ?reset=ok|partly|running|nothing — ответ «Удалить FiveM начисто»
@@ -2570,7 +2653,17 @@
       // the support report card, &card=settings — the settings card
       // 0.5.0: ?restart=<minutes> — a restart announced (1 = the card on «Играть»)
       if (cmd === "set_tray") { gfxPrefs = { ...gfxPrefs, tray: !!(args && args.on) }; return gfxPrefs; }
-      if (cmd === "set_signin_always") { gfxPrefs = { ...gfxPrefs, signinAlways: !!(args && args.on) }; return gfxPrefs; }
+      if (cmd === "set_signin_always") { gfxPrefs = { ...gfxPrefs, signinAlways: !!(args && args.on), signinAuto: !!(args && args.on), signinReason: "chosen" }; return gfxPrefs; }
+      if (cmd === "get_prefs") return gfxPrefs;
+      // 0.9.9: the automatic «Играть» after FiveM's failed sign-in: the relay in use after the switch (null: the route is off)
+      // (Rust has remembered by then that it is needed on this PC, unless the player chose himself)
+      if (cmd === "signin_retry") {
+        await new Promise((r) => setTimeout(r, 400));
+        if (!signinOn && gfxPrefs.signinReason !== "chosen") gfxPrefs = { ...gfxPrefs, signinAuto: true, signinReason: "needed" };
+        return signinOn ? "198.51.100.30:8443" : null;
+      }
+      // 0.9.9: ?resend=fail — the link could not go into FiveM once more (FiveM is not open with its window)
+      if (cmd === "resend_link") { await new Promise((r) => setTimeout(r, 300)); if (q.get("resend") === "fail") throw "not_open"; return null; }
       // 0.8.0: «Графика и FPS» (src-tauri/src/lib.rs gfx_info, set_gfx_preset, set_tex_budget_mode, gfx_restore, pc_check,
       // texfix_scan, texfix_clean)
       if (cmd === "set_gfx_preset") { gfxPrefs = { ...gfxPrefs, gfxPreset: (args && args.preset) || "" }; return gfxPrefs; }
@@ -2717,7 +2810,21 @@
       if (name === "update-ready" && q.get("update")) setTimeout(() => fn({ payload: "0.5.0" }), 2500);
       // 0.9.5: ?authfail=1 — FiveM could not sign in (the card after «Играть»); ?authfail=via — the same with the sign-in
       // through the COLDZ server on
-      if (name === "fivem-signin-fail" && q.get("authfail")) setTimeout(() => fn({ payload: { via: q.get("authfail") === "via" } }), 2500);
+      // 0.9.9: ?authfail=1 — the launcher closes FiveM and starts again by itself (the line under «Играть»); ?authfail=via — the
+      // same with the sign-in through the COLDZ server on (a pause, the next relay); ?authfail=ask — the player turned it off
+      // himself: the card with «Включить и запустить снова»; ?authfail=gaveup | gaveupvia — 3 tries did not help: the card
+      // with the report (off | on)
+      const af = q.get("authfail");
+      if (name === "fivem-signin-fail" && af) {
+        const via = af === "via" || af === "gaveupvia";
+        setTimeout(() => fn({ payload: { via, refused: af === "ask", maxAuto: af.startsWith("gaveup") ? 0 : 3 } }), 2500);
+      }
+      // 0.9.9: ?idle=1 — FiveM's menu is up, the join has not started: the link once more (the line); ?idle=2 — and a minute
+      // later still nothing: F8 + connect (here after 8 s)
+      if (name === "fivem-idle" && ["1", "2"].includes(q.get("idle"))) {
+        setTimeout(() => fn({ payload: { n: 1 } }), 2500);
+        if (q.get("idle") === "2") setTimeout(() => fn({ payload: { n: 2 } }), 8000);
+      }
       return () => {};
     };
     return { core: { invoke: call }, window: { getCurrentWindow: () => win }, event: { listen } };

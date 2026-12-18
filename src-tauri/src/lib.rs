@@ -45,6 +45,7 @@ mod running;
 mod sandbox;
 mod shellrun;
 mod signin;
+mod signinauto;
 mod signinfail;
 mod startup;
 mod storage;
@@ -1224,56 +1225,11 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
     // at the FiveM.exe found above first (fivem.rs ensure_link_handler); could not — skip explorer, start FiveM.exe.
     #[cfg(windows)]
     {
-        // 0.7.4 (01.12.2026, a player: Windows asked «DISTRICT 9 RP or FiveM?» for the fivem:// link, FiveM started from
-        // that picker died with «launched directly from the shell»): the desktop shell itself runs `FiveM.exe "<link>"`,
-        // exactly what the fivem:// handler does, so no picker and no foreign registration can get in (shellrun.rs). Only
-        // when the shell cannot — the link to explorer.exe as before.
-        match shellrun::run_via_shell(&exe, &shellrun::link_arg(&url)) {
-            Ok(()) => {
-                if let Some(log) = search_log_path(&app) {
-                    fivem::write_log(&log, "«Играть»: FiveM запущен оболочкой Windows", &[format!("{} {}", exe.display(), url)]);
-                }
-                if action == "launched" {
-                    watch_trap(&app, &exe);
-                }
-                return Ok(PlayResult { action, build, budget, gfx, keep_open });
-            }
-            Err(why) => {
-                if let Some(log) = search_log_path(&app) {
-                    fivem::write_log(&log, "«Играть»: через оболочку не вышло, отдаём ссылку explorer.exe", &[why]);
-                }
-            }
+        hand_link(&app, &exe, &url, &address, "«Играть»")?;
+        if action == "launched" {
+            watch_trap(&app, &exe);
         }
-        let (handler_ok, lines) = fivem::ensure_link_handler(&exe);
-        if !lines.is_empty() {
-            if let Some(log) = search_log_path(&app) {
-                fivem::write_log(&log, &format!("«Играть»: обработчик ссылки fivem:// для {}", exe.display()), &lines);
-            }
-        }
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let explorer = std::path::Path::new(&windir).join("explorer.exe");
-        if handler_ok && std::process::Command::new(&explorer).arg(&url).spawn().is_ok() {
-            if action == "launched" {
-                watch_trap(&app, &exe);
-            }
-            return Ok(PlayResult { action, build, budget, gfx, keep_open });
-        }
-        // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
-        // shell or a web browser»): no fallback to `FiveM.exe "<link>"` any more. That call is exactly what the
-        // check refuses: the game dies and the Cfx session it opened keeps the account busy, so the next attempt
-        // gets «Your account is already being used». docs/ПРАВИЛА.md: FiveM.exe with parameters is not allowed.
-        // Could not hand the link to the shell — say so: the player starts FiveM himself and joins by address.
-        if let Some(log) = search_log_path(&app) {
-            fivem::write_log(&log, "«Играть»: ссылку fivem:// открыть нечем", &[
-                if handler_ok {
-                    "обработчик свой, но explorer.exe не запустился".to_string()
-                } else {
-                    "обработчик fivem:// чужой или сломан, починить его не вышло".to_string()
-                },
-                format!("FiveM.exe с параметром не запускаем: игра так не стартует (adhesive). Адрес: {address}"),
-            ]);
-        }
-        return Err("link_blocked".into());
+        return Ok(PlayResult { action, build, budget, gfx, keep_open });
     }
     #[cfg(not(windows))]
     {
@@ -1282,6 +1238,77 @@ fn play(app: AppHandle) -> Result<PlayResult, String> {
             .map(|_| PlayResult { action, build, budget, gfx, keep_open })
             .map_err(|_| "launch_failed".to_string())
     }
+}
+
+/// The fivem:// link to the Windows shell: it starts FiveM, or FiveM passes the link to the one that is open. `who` names the
+/// caller in fivem-search.log («Играть», 0.9.9 the link once more). Err("link_blocked"): nothing could take the link.
+#[cfg(windows)]
+fn hand_link(app: &AppHandle, exe: &std::path::Path, url: &str, address: &str, who: &str) -> Result<(), String> {
+    // 0.7.4 (01.12.2026, a player: Windows asked «DISTRICT 9 RP or FiveM?» for the fivem:// link, FiveM started from
+    // that picker died with «launched directly from the shell»): the desktop shell itself runs `FiveM.exe "<link>"`,
+    // exactly what the fivem:// handler does, so no picker and no foreign registration can get in (shellrun.rs). Only
+    // when the shell cannot — the link to explorer.exe as before.
+    match shellrun::run_via_shell(exe, &shellrun::link_arg(url)) {
+        Ok(()) => {
+            if let Some(log) = search_log_path(app) {
+                fivem::write_log(&log, &format!("{who}: FiveM запущен оболочкой Windows"), &[format!("{} {}", exe.display(), url)]);
+            }
+            return Ok(());
+        }
+        Err(why) => {
+            if let Some(log) = search_log_path(app) {
+                fivem::write_log(&log, &format!("{who}: через оболочку не вышло, отдаём ссылку explorer.exe"), &[why]);
+            }
+        }
+    }
+    let (handler_ok, lines) = fivem::ensure_link_handler(exe);
+    if !lines.is_empty() {
+        if let Some(log) = search_log_path(app) {
+            fivem::write_log(&log, &format!("{who}: обработчик ссылки fivem:// для {}", exe.display()), &lines);
+        }
+    }
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let explorer = std::path::Path::new(&windir).join("explorer.exe");
+    if handler_ok && std::process::Command::new(&explorer).arg(url).spawn().is_ok() {
+        return Ok(());
+    }
+    // 25.11.2026 (a player's crash dump: adhesive.dll, «This application should be launched directly from the
+    // shell or a web browser»): no fallback to `FiveM.exe "<link>"` any more. That call is exactly what the
+    // check refuses: the game dies and the Cfx session it opened keeps the account busy, so the next attempt
+    // gets «Your account is already being used». docs/ПРАВИЛА.md: FiveM.exe with parameters is not allowed.
+    // Could not hand the link to the shell — say so: the player starts FiveM himself and joins by address.
+    if let Some(log) = search_log_path(app) {
+        fivem::write_log(&log, &format!("{who}: ссылку fivem:// открыть нечем"), &[
+            if handler_ok {
+                "обработчик свой, но explorer.exe не запустился".to_string()
+            } else {
+                "обработчик fivem:// чужой или сломан, починить его не вышло".to_string()
+            },
+            format!("FiveM.exe с параметром не запускаем: игра так не стартует (adhesive). Адрес: {address}"),
+        ]);
+    }
+    Err("link_blocked".into())
+}
+
+/// 0.9.9: FiveM's menu has been up a minute after «Играть» and the join has not started (trapretry.rs `Idle`, the first
+/// `fivem-idle`): the link once more into the FiveM that is open, the same way «Играть» hands it to an open FiveM (the
+/// link went into an open FiveM). No check, no nick, no start: only while FiveM is open with its window
+/// (running.rs `PassLink`); else Err("not_open") and the window says F8 + connect at once.
+#[tauri::command]
+fn resend_link(app: AppHandle) -> Result<(), String> {
+    if sandbox::on() {
+        return Ok(());
+    }
+    let address = route_address().ok_or_else(|| "no_address".to_string())?;
+    let url = connect_url(&parse_address(&address));
+    let exe = find_fivem(&app, "ссылка в открытый FiveM ещё раз", false).map(|f| f.path).ok_or_else(|| "fivem_missing".to_string())?;
+    if running::decide(&running::state_of(&running::processes()), launched_recently()) != running::Decision::PassLink {
+        return Err("not_open".into());
+    }
+    #[cfg(windows)]
+    return hand_link(&app, &exe, &url, &address, "Вход не начался, ссылка в открытый FiveM ещё раз");
+    #[cfg(not(windows))]
+    app.opener().open_url(&url, None::<&str>).map_err(|_| "launch_failed".to_string())
 }
 
 /// FiveM's «Early-exit trap» after a start (trapretry.rs): FiveM closed, the window decides whether to press «Играть»
@@ -1299,10 +1326,22 @@ struct TrapEvent {
 
 /// 0.9.5: FiveM could not sign in after a start (signinfail.rs): FiveM is left open with its error, the window asks the
 /// player (app.js `onFivemSigninFail`). `via`: the sign-in through the COLDZ server was on, it did not help this time.
+/// 0.9.9: the window asks only when the player turned the sign-in through the COLDZ server off himself (`refused`); else it
+/// closes FiveM and presses «Играть» again by itself (at most `max_auto` times, one count with the trap and the update).
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct SigninFailEvent {
     via: bool,
+    refused: bool,
+    max_auto: u32,
+}
+
+/// 0.9.9: FiveM's menu is up and the join has not started (trapretry.rs `Idle`): `n` 1 — the window sends the link once more,
+/// 2 (a minute later, still nothing) — the window says F8 + connect.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct IdleEvent {
+    n: u32,
 }
 
 /// 0.9.8: FiveM showed «Error updating FiveM» after a start and was closed; the window presses «Играть» again (app.js
@@ -1328,18 +1367,20 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
     std::thread::spawn(move || {
         let alive = || running::state_of(&running::processes()).count > 0;
         // 0.9.5: FiveM's menu is up and the join has not started (11.12, a player from Moscow): the window says F8 + connect
+        // 0.9.9: the first time the window sends the link once more by itself, the second (a minute later) says F8 + connect
         let idle_app = app.clone();
-        let on_idle = move || {
+        let on_idle = move |n: u32| {
             if !trapretry::is_current(gen) {
                 return;
             }
             if let Some(log) = search_log_path(&idle_app) {
+                let what = if n <= 1 { "окно отправит ссылку в FiveM ещё раз" } else { "ссылка ещё раз не помогла; окно подсказало F8 и connect" };
                 fivem::write_log(&log, "FiveM: меню открылось, вход на сервер не начался", &[format!(
-                    "ждали {} с после меню; окно подсказало F8 и connect",
-                    trapretry::IDLE_AFTER.as_secs()
+                    "ждали {} с после меню; {what}",
+                    trapretry::IDLE_AFTER.as_secs() * n as u64
                 )]);
             }
-            let _ = idle_app.emit("fivem-idle", ());
+            let _ = idle_app.emit("fivem-idle", IdleEvent { n });
         };
         let Some(seen) = trapretry::watch(&logs, since, || trapretry::is_current(gen), alive, running::update_error_shown, on_idle) else { return };
         if !trapretry::is_current(gen) {
@@ -1349,17 +1390,29 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
             trapretry::Seen::Trap(signature) => Some(signature),
             trapretry::Seen::UpdateFail => None,
             trapretry::Seen::SigninFail(line) => {
-                let via = signin_status_now().active;
-                let mut lines = vec![
-                    format!("лог FiveM: {line}"),
-                    format!("вход через сервер COLDZ: {}", if via { "включён, не помог" } else { "выключен, окно предложит включить" }),
-                ];
+                let now = signin_status_now();
+                let via = now.active;
+                // 0.9.9: the player turned it off himself — the card asks him as in 0.9.5; otherwise it is needed on this PC
+                // from now on, and the window starts FiveM again by itself (app.js `onFivemSigninFail`)
+                let s = settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default();
+                let refused = signinauto::refused(s.signin_chosen, s.signin_always);
+                let what = if via {
+                    format!("включён (релей {}), не помог; окно запустит FiveM снова", now.tunnel.as_deref().unwrap_or("-"))
+                } else if refused {
+                    "выключен игроком в настройках, окно предложит включить".to_string()
+                } else {
+                    "выключен; окно закроет FiveM и запустит снова через сервер COLDZ".to_string()
+                };
+                let mut lines = vec![format!("лог FiveM: {line}"), format!("вход через сервер COLDZ: {what}")];
                 lines.extend(route_stats_line());
                 let title = "FiveM: не смог войти («Failed to connect to authentication services»)";
                 for log in [search_log_path(&app), net_log_path(&app)].into_iter().flatten() {
                     fivem::write_log(&log, title, &lines);
                 }
-                let _ = app.emit("fivem-signin-fail", SigninFailEvent { via });
+                if !via && !refused {
+                    mark_signin_needed(&app, "FiveM не смог войти");
+                }
+                let _ = app.emit("fivem-signin-fail", SigninFailEvent { via, refused, max_auto: trapretry::MAX_AUTO });
                 return;
             }
         };
@@ -1385,6 +1438,8 @@ fn watch_trap(app: &AppHandle, exe: &std::path::Path) {
             for log in [search_log_path(&app), net_log_path(&app)].into_iter().flatten() {
                 fivem::write_log(&log, "FiveM: «Error updating FiveM» при запуске, FiveM закрыт", &lines);
             }
+            // 0.9.9: needed on this PC: «Играть» turns the sign-in through the COLDZ server on by itself from now on
+            mark_signin_needed(&app, "FiveM: «Error updating FiveM»");
             let _ = app.emit("fivem-update-fail", UpdateFailEvent { failed, max_auto: trapretry::MAX_AUTO });
             return;
         };
@@ -1588,6 +1643,11 @@ async fn check_network(app: AppHandle) -> netcheck::Report {
     if let Some(log) = net_log_path(&app) {
         let (title, lines) = netcheck::log_lines(&report);
         fivem::write_log(&log, &title, &lines);
+    }
+    // 0.9.9: the provider cuts the sign-in (or FiveM's update) here: from now on «Играть» turns the sign-in through the COLDZ
+    // server on by itself, also on the days the check lets it through (README 7ю: the check passes, FiveM fails)
+    if report.plan == "via" {
+        mark_signin_needed(&app, "проверка связи: план via");
     }
     report
 }
@@ -2002,6 +2062,70 @@ fn signin_status() -> SigninStatus {
     signin_status_now()
 }
 
+/// 0.9.9: the relays of `signin.tunnels` other than `current`, in the order after it (then from the start): the ones to try
+/// next when the sign-in did not go through `current`.
+fn relays_after(tunnels: &[signin::Tunnel], current: &str) -> Vec<signin::Tunnel> {
+    let at = tunnels.iter().position(|t| t.address == current).map_or(0, |i| i + 1);
+    tunnels[at.min(tunnels.len())..].iter().chain(tunnels[..at.min(tunnels.len())].iter()).filter(|t| t.address != current).cloned().collect()
+}
+
+/// 0.9.9: right before the automatic «Играть» after FiveM's failed sign-in (app.js `onFivemSigninFail`), attempt `attempt`
+/// of `max`: a line in net-check.log and fivem-search.log, and, while the route is on, the next relay of `signin.tunnels`
+/// that carries data takes over (the manifest through it, as the check asks; tunnel.rs `Forward::prefer`, the same switch
+/// `signin_check` makes; the hosts file stays as it is, no Windows prompt). None: the route is off («Играть» turns it on);
+/// else the relay in use now (the same one when no other answers).
+#[tauri::command]
+async fn signin_retry(app: AppHandle, attempt: u32, max: u32) -> Option<String> {
+    if sandbox::on() {
+        return None;
+    }
+    let (via, forward) = {
+        let run = signin_lock();
+        (run.active, run.forward.clone())
+    };
+    let mut lines = Vec::new();
+    let relay = match (via, forward) {
+        (true, Some(f)) => {
+            let before = f.address().to_string();
+            let setup = effective_signin();
+            let others = relays_after(&setup.tunnels, &before);
+            let next = match check_host(&setup) {
+                Some(host) if !others.is_empty() => {
+                    let answers = join_all(others.iter().map(|t| tunnel::probe_full(t, &host)).collect()).await;
+                    others.iter().zip(answers).find(|(_, a)| matches!(a, Ok(x) if x.ok())).map(|(t, _)| t.clone())
+                }
+                _ => None,
+            };
+            if let Some(t) = &next {
+                f.prefer(&t.address);
+                signin_lock().tunnel_ok = Some(t.clone());
+            }
+            let now = f.address().to_string();
+            lines.push(if now != before {
+                format!("релей: {before} → {now}")
+            } else if others.is_empty() {
+                format!("релей: {now} (другого в списке нет)")
+            } else {
+                format!("релей: {now} (другие не отвечают)")
+            });
+            lines.extend(route_stats_line());
+            Some(now)
+        }
+        _ => {
+            lines.push("«Играть» включит вход через сервер COLDZ".to_string());
+            None
+        }
+    };
+    let title = format!(
+        "FiveM не смог войти: автоповтор {attempt} из {max}, вход через сервер COLDZ {}",
+        if via { "был включён" } else { "был выключен" }
+    );
+    for log in [search_log_path(&app), net_log_path(&app)].into_iter().flatten() {
+        fivem::write_log(&log, &title, &lines);
+    }
+    relay
+}
+
 /// 0.9.7 (15.12.2026): the names in the hosts file are not the names of news.json any more. The list was changed while the
 /// route was on (15.12: cnl.cfx-services.net taken out of it; a launcher that stays open kept sending it through the relay
 /// until it was closed). `on` — the names the route carries now, `want` — the names in use (`effective_signin`).
@@ -2214,14 +2338,19 @@ async fn signin_disable(app: AppHandle) -> Result<SigninStatus, String> {
 
 /// 0.9.2: «Всегда входить через сервер COLDZ» in «Настройки». Only saved here: the window turns the route on (`signin_enable`,
 /// one Windows prompt) or off (`signin_disable`) right after, and «Играть» turns it on while the box is ticked.
+/// 0.9.9: only the player's click comes here: it is his choice from now on (`signin_chosen`), the launcher's own rules
+/// (signinauto.rs) do not count any more, also when he unticks it.
 #[tauri::command]
 fn set_signin_always(app: AppHandle, on: bool) -> Prefs {
-    let (saved, _) = update_settings(&app, |s| s.signin_always = on);
+    let (saved, _) = update_settings(&app, |s| {
+        s.signin_always = on;
+        s.signin_chosen = true;
+    });
     if let Some(log) = net_log_path(&app) {
         let what = if on { "включено" } else { "выключено" };
-        fivem::write_log(&log, &format!("«Всегда входить через сервер COLDZ» {what} в настройках"), &[]);
+        fivem::write_log(&log, &format!("«Всегда входить через сервер COLDZ» {what} в настройках (выбор игрока)"), &[]);
     }
-    Prefs { signin_always: on, ..prefs_of(&saved) }
+    prefs_of(&saved)
 }
 
 /// At the launcher's exit, on the main thread: the block must not outlive the forwarder.
@@ -2957,6 +3086,8 @@ async fn support_create(app: AppHandle, with_dump: bool) -> Result<SupportDone, 
         // 0.8.0: «Графика»: what «Играть» sets, and the PC (pccheck.rs)
         let mut extra = extra;
         let prefs = prefs_of(&s);
+        // 0.9.9 (signinauto.rs): whether «Играть» turns it on, and why
+        extra.push(format!("Вход через сервер COLDZ по «Играть»: {}", signin_auto_line(&prefs)));
         extra.push(format!(
             "Графика при входе: {}; бюджет текстур: {}{}",
             if prefs.gfx_preset.is_empty() { "не трогать" } else { prefs.gfx_preset },
@@ -3219,12 +3350,23 @@ struct Prefs {
     tex_budget_level: u32,
     /// 0.8.0: «Графика при входе»: "" («Не трогать») | "potato" | "medium" | "good".
     gfx_preset: &'static str,
-    /// 0.9.2: «Всегда входить через сервер COLDZ» (nick.rs `signin_always`).
+    /// 0.9.2: «Всегда входить через сервер COLDZ» (nick.rs `signin_always`) as saved.
     signin_always: bool,
+    /// 0.9.9 (signinauto.rs): «Играть» turns the sign-in through the COLDZ server on (the box shows this), and why:
+    /// "chosen" (the player's click, on or off) | "needed" (it was needed on this PC) | "region" (the PC is in Russia) |
+    /// "off". The window does not repeat the rule.
+    signin_auto: bool,
+    signin_reason: &'static str,
 }
 
 fn prefs_of(s: &nick::Settings) -> Prefs {
+    prefs_with(s, signinauto::russia_here())
+}
+
+/// [`prefs_of`] with the region given (tests: the same answer on every PC).
+fn prefs_with(s: &nick::Settings, russia: bool) -> Prefs {
     let mode = texbudget::mode_of(&s.tex_budget_mode, s.tex_budget_level, s.tex_budget_off);
+    let (signin_auto, why) = signinauto::decide(s.signin_chosen, s.signin_always, s.signin_needed, russia);
     Prefs {
         tray: s.tray,
         tex_budget: mode != texbudget::Mode::Off,
@@ -3232,12 +3374,53 @@ fn prefs_of(s: &nick::Settings) -> Prefs {
         tex_budget_level: s.tex_budget_level.min(texbudget::MAX),
         gfx_preset: gfx::Preset::of_key(&s.gfx_preset).map_or("", |p| p.key()),
         signin_always: s.signin_always,
+        signin_auto,
+        signin_reason: why.key(),
     }
 }
 
 #[tauri::command]
 fn get_prefs(app: AppHandle) -> Prefs {
-    prefs_of(&settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default())
+    let prefs = prefs_of(&settings_path(&app).map(|p| nick::load(&p)).unwrap_or_default());
+    // 0.9.9: once per run, what the launcher decided about the sign-in and why (net-check.log, for support)
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    TOLD.call_once(|| {
+        if let Some(log) = net_log_path(&app) {
+            let (geo, zone) = signinauto::here();
+            fivem::write_log(&log, &format!("вход через сервер COLDZ по «Играть»: {}", signin_auto_line(&prefs)), &[format!(
+                "регион Windows {}, часовой пояс {}",
+                if geo.is_empty() { "-" } else { geo },
+                if zone.is_empty() { "-" } else { zone }
+            )]);
+        }
+    });
+    prefs
+}
+
+/// 0.9.9: «да (ПК в России)» and the like, for net-check.log and the report for support.
+fn signin_auto_line(p: &Prefs) -> String {
+    let why = match p.signin_reason {
+        "chosen" => "выбор игрока в настройках",
+        "needed" => "на этом ПК уже было нужно",
+        "region" => "ПК в России",
+        _ => "не нужно",
+    };
+    format!("{} ({why})", if p.signin_auto { "включается сам" } else { "не включается" })
+}
+
+/// 0.9.9: the sign-in through the COLDZ server was needed on this PC (`why`: the check said `via`, FiveM could not sign in
+/// or update): «Играть» turns it on by itself from now on (signinauto.rs). Once: the log says it when it changes.
+fn mark_signin_needed(app: &AppHandle, why: &str) {
+    let before = settings_path(app).map(|p| nick::load(&p).signin_needed).unwrap_or(true);
+    if before || sandbox::on() {
+        return;
+    }
+    let (saved, _) = update_settings(app, |s| s.signin_needed = true);
+    if let Some(log) = net_log_path(app) {
+        fivem::write_log(&log, &format!("вход через сервер COLDZ понадобился ({why}): дальше «Играть» включает его сама"), &[
+            format!("сейчас: {}", signin_auto_line(&prefs_of(&saved))),
+        ]);
+    }
 }
 
 /// 0.8.0: «Бюджет текстур» in «Графика»: `mode` "auto" | "manual" | "off", `level` for «Вручную» (0..20); saved in
@@ -3514,6 +3697,7 @@ pub fn run() {
             storage_cancel,
             play,
             close_fivem,
+            resend_link,
             get_nick,
             send_nick,
             server_status,
@@ -3540,6 +3724,7 @@ pub fn run() {
             signin_enable,
             signin_disable,
             set_signin_always,
+            signin_retry,
             netfix_status,
             netfix_set,
             netfix_start,
@@ -3920,14 +4105,132 @@ mod tests {
         let at = |what: &str| go.find(what).unwrap_or_else(|| panic!("{what}"));
         assert!(at("await setSigninAlways(true, true);") < at("invoke(\"close_fivem\")"));
         assert!(at("invoke(\"close_fivem\")") < at("play();"));
-        assert!(app.contains("if (later) return;") && app.contains("if (prefs.signinAlways && !signinActive() && !without)"));
+        // 0.9.9: «Играть» goes by what Rust decided (signinauto.rs), not by the box alone
+        assert!(app.contains("if (later) return;") && app.contains("if (prefs.signinAuto && !signinActive() && !without"));
+        assert!(!app.contains("prefs.signinAlways &&") && !app.contains("prefs.signinAlways ?"));
         // once per start: a new «Играть» clears it
         let play = &app[app.find("async function play(opts)").unwrap()..];
         assert!(play.chars().take(300).collect::<String>().contains("signinFailSeen = false;"));
         // the names of the sign-in lines: no two «Вход в FiveM» for rockstar and cnl
         assert!(app.contains("{ rockstar: \"svc_signin\", cnl: \"svc_signin_cnl\", cfx: \"svc_signin_cfx\" }"));
         assert!(!app.contains("g.id === \"cfx\" ? \"svc_signin_cfx\" : \"svc_signin\""));
-        assert!(app.contains("prefs.signinAlways ? \"net_route_waits\" : \"net_route_ready_off\""));
+        assert!(app.contains("prefs.signinAuto ? \"net_route_waits\" : \"net_route_ready_off\""));
+    }
+
+    /// 0.9.9 (signinauto.rs): what the window gets in `Prefs` for every combination of the player's choice, «needed» and the
+    /// region; the window does not repeat the rule.
+    #[test]
+    fn signin_auto_in_prefs() {
+        use serde_json::json;
+        let of = |chosen: bool, always: bool, needed: bool, russia: bool| {
+            let s = nick::Settings { signin_chosen: chosen, signin_always: always, signin_needed: needed, ..Default::default() };
+            let v = serde_json::to_value(prefs_with(&s, russia)).unwrap();
+            (v["signinAuto"].as_bool().unwrap(), v["signinReason"].as_str().unwrap().to_string(), v["signinAlways"].as_bool().unwrap())
+        };
+        for needed in [false, true] {
+            for russia in [false, true] {
+                assert_eq!(of(true, true, needed, russia), (true, "chosen".into(), true));
+                assert_eq!(of(true, false, needed, russia), (false, "chosen".into(), false), "unticked by the player: off");
+                assert_eq!(of(false, true, needed, russia), (true, "chosen".into(), true), "ticked in 0.9.2–0.9.8");
+            }
+        }
+        assert_eq!(of(false, false, true, false), (true, "needed".into(), false));
+        assert_eq!(of(false, false, true, true), (true, "needed".into(), false));
+        assert_eq!(of(false, false, false, true), (true, "region".into(), false));
+        assert_eq!(of(false, false, false, false), (false, "off".into(), false));
+        assert_eq!(serde_json::to_value(prefs_with(&nick::Settings::default(), true)).unwrap()["signinReason"], json!("region"));
+        // the lines of net-check.log and the report
+        let p = prefs_with(&nick::Settings::default(), true);
+        assert_eq!(signin_auto_line(&p), "включается сам (ПК в России)");
+        let p = prefs_with(&nick::Settings { signin_chosen: true, ..Default::default() }, true);
+        assert_eq!(signin_auto_line(&p), "не включается (выбор игрока в настройках)");
+        // the box of «Настройки» is the player's choice: set_signin_always marks it so; the rule's own places remember «needed»
+        let me = include_str!("lib.rs").replace("\r\n", "\n");
+        let set = &me[me.find("fn set_signin_always(").unwrap()..];
+        let set = &set[..set.find("\n}\n").unwrap()];
+        assert!(set.contains("s.signin_chosen = true;") && set.contains("s.signin_always = on;"));
+        let check = &me[me.find("async fn check_network(").unwrap()..];
+        let check = &check[..check.find("\n}\n").unwrap()];
+        assert!(check.contains("report.plan == \"via\"") && check.contains("mark_signin_needed(&app,"));
+        let watch = &me[me.find("fn watch_trap(").unwrap()..];
+        let watch = &watch[..watch.find("\n}\n").unwrap()];
+        assert_eq!(watch.matches("mark_signin_needed(&app,").count(), 2, "the failed sign-in and the update error");
+        assert!(watch.contains("if !via && !refused {"));
+    }
+
+    /// 0.9.9: the next relay after a failed sign-in through the COLDZ server: the others, in order after the one in use.
+    #[test]
+    fn relays_after_the_one_in_use() {
+        let t = |a: &str| signin::Tunnel { address: a.into(), sha256: String::new() };
+        let all = vec![t("a:1"), t("b:2"), t("c:3")];
+        let addr = |v: Vec<signin::Tunnel>| v.into_iter().map(|t| t.address).collect::<Vec<_>>();
+        assert_eq!(addr(relays_after(&all, "a:1")), ["b:2", "c:3"]);
+        assert_eq!(addr(relays_after(&all, "b:2")), ["c:3", "a:1"]);
+        assert_eq!(addr(relays_after(&all, "c:3")), ["a:1", "b:2"]);
+        // the one in use is not in the list (news.json changed): all of them, from the start
+        assert_eq!(addr(relays_after(&all, "z:9")), ["a:1", "b:2", "c:3"]);
+        assert!(relays_after(&all[..1], "a:1").is_empty());
+        assert!(relays_after(&[], "a:1").is_empty());
+    }
+
+    /// 0.9.9 (Alexander 18.12: «всё, что сейчас кнопки и галочки, должно происходить само»): FiveM's failed sign-in and a join
+    /// that did not start are retried by the launcher itself; the texts on 4 languages, neutral words.
+    #[test]
+    fn auto_retry_in_the_window() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js").replace("\r\n", "\n");
+        let html = include_str!("../../ui/index.html");
+        for key in ["authfail_retry", "authfail_retry_via", "authfail_gave_up", "idle_resend", "pref_signin_auto", "wizard_net_auto"] {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let low = l.to_lowercase();
+                for bad in ["—", "rockstar", "обход", "vpn", "маршрут", "релей", "http", "галочк", "zapret"] {
+                    assert!(!low.contains(bad), "{key}: {l}");
+                }
+            }
+            assert!(app.contains(&format!("\"{key}\"")), "{key} is used");
+        }
+        // nothing in the window asks to tick the box any more
+        for l in i18n.lines().filter(|l| l.starts_with("    ") && l.contains(": \"")) {
+            let low = l.to_lowercase();
+            assert!(!low.contains("поставьте галочку") && !low.contains("включите галочку"), "{l}");
+        }
+        // the box shows what «Играть» does; one line under it: by itself, or the hint of 0.9.2
+        assert!(html.contains("<small id=\"pref-signin-hint\"></small>") && !html.contains("data-i18n=\"pref_signin_hint\""));
+        assert!(app.contains("$(\"pref-signin\").checked = !!prefs.signinAuto;"));
+        assert!(app.contains("t(byRule ? \"pref_signin_auto\" : \"pref_signin_hint\")"));
+        // «Играть»: the rule is asked fresh, and only for a FiveM about to start
+        let play = &app[app.find("async function play(opts)").unwrap()..];
+        let at = |what: &str| play.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("prefs = (await invoke(\"get_prefs\")") < at("if (prefs.signinAuto && !signinActive() && !without"));
+        // the count is cleared only by the player's own «Играть»
+        assert!(play.contains("if (!(opts && opts.auto)) trapAuto = 0;"));
+        assert_eq!(app.matches("trapAuto = 0").count(), 2, "the declaration and the player's «Играть»");
+        // the failed sign-in: the card only for «refused» and after the last try; else close, wait, the relay, «Играть»
+        let fail = &app[app.find("function onFivemSigninFail(p)").unwrap()..];
+        let fail = &fail[..fail.find("\n  }\n").unwrap()];
+        let at = |what: &str| fail.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("p.refused") < at("trapAuto >= max") && at("trapAuto >= max") < at("trapAuto += 1;") && at("trapAuto += 1;") < at("retrySignin("));
+        let retry = &app[app.find("async function retrySignin(").unwrap()..];
+        let retry = &retry[..retry.find("\n  }\n").unwrap()];
+        let at = |what: &str| retry.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("invoke(\"close_fivem\")") < at("\"fivem_close_failed\""));
+        assert!(at("\"fivem_close_failed\"") < at("invoke(\"fivem_state\")"));
+        assert!(at("invoke(\"fivem_state\")") < at("invoke(\"signin_retry\""));
+        assert!(at("invoke(\"signin_retry\"") < at("play({ auto: true })"));
+        assert!(retry.contains("via ? 8000 : 2000"));
+        // the join did not start: the link once more first, F8 + connect the second time (or when that could not be done)
+        let idle = &app[app.find("async function onFivemIdle(p)").unwrap()..];
+        let idle = &idle[..idle.find("\n  }\n").unwrap()];
+        assert!(idle.find("invoke(\"resend_link\")").unwrap() < idle.find("\"idle_join\"").unwrap());
+        assert!(idle.contains("if (n === 1)") && app.contains("listen(\"fivem-idle\", (e) => onFivemIdle(e.payload))"));
+        let me = include_str!("lib.rs").replace("\r\n", "\n");
+        assert!(me.contains("idle_app.emit(\"fivem-idle\", IdleEvent { n })"));
+        // the link once more goes only into an open FiveM, never starts one
+        let resend = &me[me.find("fn resend_link(").unwrap()..];
+        let resend = &resend[..resend.find("\n}\n").unwrap()];
+        assert!(resend.contains("!= running::Decision::PassLink") && !resend.contains("watch_trap"));
     }
 
     /// 0.5.7 (Alexander 23.11): «Играть» decides by itself, the window asks nothing; one button in the card; the words.
@@ -4606,8 +4909,8 @@ mod tests {
         assert_eq!((prefs_of(&off).tray, prefs_of(&off).tex_budget), (true, false));
         // 0.8.0: texBudget stays (the 0.7.6 meaning: not «Не трогать»), the mode, the level and the preset ride along
         assert_eq!(
-            serde_json::to_value(prefs_of(&s)).unwrap(),
-            json!({ "tray": false, "texBudget": true, "texBudgetMode": "auto", "texBudgetLevel": 0, "gfxPreset": "", "signinAlways": false })
+            serde_json::to_value(prefs_with(&s, false)).unwrap(),
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "auto", "texBudgetLevel": 0, "gfxPreset": "", "signinAlways": false, "signinAuto": false, "signinReason": "off" })
         );
         assert_eq!(prefs_of(&off).tex_budget_mode, "off");
         // the play answer: no budget key when nothing was raised (older windows read only action and build)
@@ -4669,8 +4972,8 @@ mod tests {
         // the texture budget: «Вручную» keeps its level (20 at most); the 0.7.6 switch alone means «Не трогать»
         let manual = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "good".into(), ..Default::default() };
         assert_eq!(
-            serde_json::to_value(prefs_of(&manual)).unwrap(),
-            json!({ "tray": false, "texBudget": true, "texBudgetMode": "manual", "texBudgetLevel": 14, "gfxPreset": "good", "signinAlways": false })
+            serde_json::to_value(prefs_with(&manual, false)).unwrap(),
+            json!({ "tray": false, "texBudget": true, "texBudgetMode": "manual", "texBudgetLevel": 14, "gfxPreset": "good", "signinAlways": false, "signinAuto": false, "signinReason": "off" })
         );
         let high = nick::Settings { tex_budget_mode: "manual".into(), tex_budget_level: 99, ..Default::default() };
         assert_eq!(prefs_of(&high).tex_budget_level, texbudget::MAX);

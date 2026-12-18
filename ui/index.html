@@ -319,7 +319,9 @@
 
   <!-- 0.9.5 (игрок 11.12): FiveM не смог войти («Failed to connect to authentication services», src-tauri/src/signinfail.rs).
        Вход через сервер COLDZ выключен: одна кнопка включает «Всегда входить через сервер COLDZ», закрывает FiveM и
-       нажимает «Играть» (окно Windows только по клику игрока). Включён и не помог: текст и «Собрать отчёт для поддержки» -->
+       нажимает «Играть» (окно Windows только по клику игрока). Включён и не помог: текст и «Собрать отчёт для поддержки».
+       0.9.9: с кнопкой «Включить» только тому, кто сам выключил вход в «Настройках»; остальным лаунчер перезапускает FiveM
+       сам (app.js onFivemSigninFail), карточка — только когда 3 попытки не помогли -->
   <div class="dialog" id="authfail" hidden>
     <div class="dialog__card" role="dialog" aria-modal="true" aria-labelledby="authfail-title">
       <h2 class="dialog__title" id="authfail-title" data-i18n="authfail_title"></h2>
@@ -411,10 +413,12 @@
               <span class="check__text"><b data-i18n="pref_netfix"></b><small data-i18n="pref_netfix_hint"></small></span>
             </label>
             <p class="dialog__hint" id="netfix-state" hidden></p>
-            <!-- 0.9.2: всегда входить через сервер COLDZ (src-tauri/src/signin.rs, lib.rs set_signin_always) -->
+            <!-- 0.9.2: всегда входить через сервер COLDZ (src-tauri/src/signin.rs, lib.rs set_signin_always).
+                 0.9.9: галочка показывает, включит ли его «Играть» (правило лаунчера или выбор игрока, src-tauri/src/signinauto.rs);
+                 строка под ней — pref_signin_auto (включено правилом) или pref_signin_hint (выбрал сам), app.js renderSettings -->
             <label class="check">
               <input type="checkbox" id="pref-signin">
-              <span class="check__text"><b data-i18n="pref_signin"></b><small data-i18n="pref_signin_hint"></small></span>
+              <span class="check__text"><b data-i18n="pref_signin"></b><small id="pref-signin-hint"></small></span>
             </label>
             <p class="dialog__hint" id="signin-state" hidden></p>
             <!-- 0.9.0: античит лаунчера (src-tauri/src/anticheat.rs): что смотрит и что уходит серверу -->
