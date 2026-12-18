@@ -3,6 +3,29 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
+## 0.9.9 (не выпущено)
+
+- Вход в FiveM стал проще: если нужно, лаунчер сам проводит его через сервер COLDZ, ничего включать не надо. Если FiveM не смог войти или вход на сервер не начался, лаунчер сам попробует ещё раз.
+- EN: Signing in to FiveM is simpler: when needed, the launcher takes it through the COLDZ server by itself, nothing to turn on. If FiveM could not sign in or joining the server did not start, the launcher tries again by itself.
+- ES: Entrar en FiveM es más fácil: si hace falta, el lanzador lleva el inicio de sesión por el servidor COLDZ solo, no hay que activar nada. Si FiveM no pudo iniciar sesión o la entrada al servidor no empezó, el lanzador lo intenta otra vez solo.
+- PT-BR: Entrar no FiveM ficou mais fácil: quando precisa, o launcher leva o login pelo servidor COLDZ sozinho, não é preciso ligar nada. Se o FiveM não conseguiu fazer login ou a entrada no servidor não começou, o launcher tenta de novo sozinho.
+- Александр 18.12: «всё, что сейчас кнопки и галочки, должно происходить само»; игроки пишут «как войти, ничего не понимаю»,
+  про галочку «Всегда входить через сервер COLDZ» (0.9.2) не знают. README 8.
+- `signinauto.rs`: пока игрок сам не нажимал галочку, «Играть» включает вход через сервер COLDZ, если ПК в России (регион
+  Windows `RU` по `GetUserDefaultGeoName` или один из 21 российского часового пояса Windows) или если на этом ПК он уже был
+  нужен (`settings.json signinNeeded`: план `via`, отказ входа FiveM, «Error updating FiveM»). Клик по галочке —
+  выбор игрока (`signinChosen`), снятая галочка — явное «выключено». Старые `settings.json`: `signinAlways: true` — выбран,
+  `false` — не выбран (было значением по умолчанию). Окно получает `signinAuto` и `signinReason` в `Prefs`.
+- Отказ входа FiveM (0.9.5): карточка с кнопкой осталась только тому, кто сам выключил вход. Остальным лаунчер закрывает
+  FiveM и нажимает «Играть» сам: выключен — включится (окно Windows после строки под «Играть»); уже включён — через 8 с и
+  через следующий отвечающий релей (`signin_retry`). Общий предел с ловушкой и обновлением: 3 автоповтора за заход, потом
+  карточка «не помог» с отчётом для поддержки. Каждая попытка в `net-check.log` и `fivem-search.log`.
+- FiveM открылся, а вход за минуту не начался (0.9.5): сначала лаунчер сам отправляет ссылку в открытый FiveM ещё раз
+  (`resend_link`, без проверки связи и без запуска), подсказка F8 только если и через минуту ничего (`trapretry.rs Idle`, до
+  двух событий за запуск).
+- Не проверено вживую: настоящий отказ входа и регион России на этом ПК (не РФ) не вызвать; проверены правила, сторож на
+  файле, тексты и окно в предпросмотре.
+
 ## 0.9.8 (15.12.2026)
 
 - Если у вас не открывается FiveM с ошибкой «Error updating FiveM», лаунчер сам проведёт обновление FiveM через сервер COLDZ: просто нажмите «Играть».
