@@ -255,6 +255,23 @@ pub fn command(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
 }
 
+fn xml_unescape(s: &str) -> String {
+    s.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// The task's XML names exactly one action, and its command is `exe` in quotes. Windows gives the XML back in its own
+/// writing (18.12.2026, the first run with real rights: the quotes come back as `"`, not as the `&quot;` it was
+/// registered with; comparing the escaped text never matched, the task was «not there» and Windows asked every time).
+pub fn task_runs(xml: &str, exe: &Path) -> bool {
+    let (open, close) = ("<Command>", "</Command>");
+    if xml.matches(open).count() != 1 || xml.matches("<Exec>").count() != 1 {
+        return false;
+    }
+    let Some(from) = xml.find(open).map(|i| i + open.len()) else { return false };
+    let Some(len) = xml[from..].find(close) else { return false };
+    xml_unescape(xml[from..from + len].trim()) == command(exe)
+}
+
 /// A user's SID as text: `S-1-5-21-…`.
 pub fn valid_sid(s: &str) -> bool {
     s.len() <= 184 && s.starts_with("S-1-") && s[4..].split('-').all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
@@ -647,7 +664,7 @@ mod win {
             with(|svc| unsafe {
                 let task = folder(svc)?.GetTask(&BSTR::from(task_name(sid)))?;
                 let xml = task.Xml()?.to_string();
-                Ok(task.Enabled()?.as_bool() && xml.contains(&format!("<Command>{}</Command>", xml_escape(&command(exe)))))
+                Ok(task.Enabled()?.as_bool() && task_runs(&xml, exe))
             })
             .unwrap_or(false)
         }
@@ -1149,6 +1166,17 @@ mod tests {
         assert_eq!(xml.matches("<Exec>").count(), 1);
         assert_eq!(command(&dir.join(EXE_NAME)), "\"C:\\Program Files\\COLDZ\\helper\\coldz-helper.exe\"");
         // a path with XML in it stays text
+        // the task is found by its command both as we write it and as Windows gives it back (quotes as they are)
+        let exe = dir.join(EXE_NAME);
+        assert!(task_runs(&xml, &exe));
+        let back = "<Actions Context=\"Author\">\r\n    <Exec>\r\n      <Command>\"C:\\Program Files\\COLDZ\\helper\\coldz-helper.exe\"</Command>\r\n      <Arguments>--coldz-task $(Arg0)</Arguments>\r\n    </Exec>\r\n  </Actions>";
+        assert!(task_runs(back, &exe));
+        assert!(!task_runs(back, &dir.join("other.exe")));
+        assert!(!task_runs(&back.replace("\"C:", "C:").replace("exe\"<", "exe<"), &exe), "without the quotes");
+        assert!(!task_runs(&format!("{back}{back}"), &exe), "two actions");
+        assert!(!task_runs("<Task/>", &exe));
+        let odd_exe = Path::new("C:\\a&b<c>\\x.exe");
+        assert!(task_runs(&task_xml(sid, odd_exe, Path::new("C:\\a&b<c>")), odd_exe));
         let odd = task_xml(sid, Path::new("C:\\a&b<c>\\x.exe"), Path::new("C:\\a&b<c>"));
         assert!(odd.contains("C:\\a&amp;b&lt;c&gt;\\x.exe") && !odd.contains("a&b<c>"));
         // the user may read and run the task, not change it
@@ -1290,6 +1318,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 1s. As 1 with a name nobody uses in place of the sign-in names: the only one of the two that may run while
+    /// somebody plays on this PC (18.12.2026: the owner was in the game). 2, 4 and 5 follow it as usual; 3 writes the
+    /// real names and waits until nobody plays.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn admin_1s_install_with_a_spare_name() {
+        use crate::hosts::win::{process_created, start_elevated_exe, Ask};
+        use std::os::windows::io::AsRawHandle;
+        assert!(split_admin(), "an administrator without the rights (UAC on)");
+        let (_l, ip) = listen();
+        let names = vec!["selftest.coldz.invalid".to_string()];
+        let dir = std::env::temp_dir().join(format!("coldz-helper-admin-{}", std::process::id()));
+        let sandbox = dir.join("sb");
+        std::fs::create_dir_all(sandbox.join("CitizenFX")).unwrap();
+        std::fs::create_dir_all(sandbox.join("FiveM").join("FiveM.app").join("data")).unwrap();
+        let file = dir.join("hosts-block.txt");
+        std::fs::write(&file, crate::signin::block(&ip.to_string(), &names)).unwrap();
+        // the elevated copy stays only for a launcher that is its own exe (hosts.rs `launcher`): the built launcher
+        // itself runs hidden in the sandbox, the test program asks in its name (the events are this program's)
+        struct Kill(std::process::Child);
+        impl Drop for Kill {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let launcher = Kill(std::process::Command::new(launcher_exe())
+            .env("COLDZ_SANDBOX", &sandbox)
+            .env("COLDZ_SANDBOX_HIDDEN", "1")
+            .env("WEBVIEW2_USER_DATA_FOLDER", dir.join("wv"))
+            .spawn()
+            .expect("the built launcher"));
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let mut ask = Ask::new().unwrap();
+        ask.watch.pid = launcher.0.id();
+        ask.watch.created = process_created(launcher.0.as_raw_handle() as _).expect("the launcher runs");
+        let params = format!("--coldz-hosts \"{}\" {} --coldz-install", file.display(), ask.watch.args());
+        let process = start_elevated_exe(&launcher_exe(), &params, 0).expect("the prompt");
+        let helper = ask.wait(process, std::time::Duration::from_secs(60)).expect("ready").expect("stays");
+        assert_eq!(crate::hosts::installed(), Some((ip.to_string(), names.clone())));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < until && state() != (Some(VERSION), true) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        eprintln!("state: {:?}", state());
+        assert!(helper.stop(std::time::Duration::from_secs(12)));
+        assert!(crate::hosts::installed().is_none());
+        assert_eq!(state(), (Some(VERSION), true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 2. The rights of the folder, the exe and the task (no prompt: only reads).
     #[cfg(windows)]
     #[test]
@@ -1309,7 +1389,7 @@ mod tests {
         })
         .expect("the task");
         eprintln!("{xml}");
-        assert!(xml.contains(&xml_escape(&command(&exe))) && xml.contains("HighestAvailable") && !xml.contains("Trigger>"));
+        assert!(task_runs(&xml, &exe) && xml.contains("HighestAvailable") && !xml.contains("Trigger>"));
         // this user may not change it: registering it again without the rights is refused (a path in the admin-only
         // folder, in case this runs elevated by mistake)
         assert!(split_admin(), "run this one without the rights");
