@@ -1646,6 +1646,13 @@ FiveM «Network connected»: первые 5 заходов пришлось вы
 выключен | включён); `?idle=1` — вход не начался, ссылка ещё раз; `?idle=2` — и через минуту (здесь через 8 с) подсказка F8;
 `&resend=fail` — ссылку отдать не вышло, сразу F8.
 
+**Проверка 7щ 18.12 (этот ПК, без выпуска).** `cargo test`: 230 прошло, 0 упало, 8 пропущено (до правок 223/0/8). Сборка
+release с другим `identifier` (`tauri build --no-bundle --config`, папку `release\` не трогали): exe из папки с `portable.txt`,
+`COLDZ_SANDBOX` и `COLDZ_SANDBOX_HIDDEN=1` (на ПК шла игра владельца) жив 25 с, stderr пуст, `start-error.log` нет, в
+`net-check.log` строка «вход через сервер COLDZ по «Играть»: не включается (не нужно)», регион US. С `net-check.log` 336 КБ
+русских строк жив, журнал стал 170 КБ. Не делали: окна старта (`COLDZ_FAKE_*`: всплыли бы поверх игры владельца) и
+обновление с 0.9.8 (пункт 6).
+
 **Тесты:** `signinauto::tests` (регион и пояс, все сочетания правила, что говорит Windows на этом ПК), `nick` перенос
 `signinAlways` (true → выбран, false → не выбран), `trapretry::tests` (`idle_menu_is_told_once_after_the_wait` теперь два раза,
 `the_link_once_more_then_the_join`), `lib` `signin_auto_in_prefs`, `relays_after_the_one_in_use`, `auto_retry_in_the_window`,
