@@ -421,6 +421,12 @@
               <span class="check__text"><b data-i18n="pref_signin"></b><small id="pref-signin-hint"></small></span>
             </label>
             <p class="dialog__hint" id="signin-state" hidden></p>
+            <!-- 0.9.9: разрешение Windows, выданное один раз (src-tauri/src/helper.rs, README 9): выдано / Windows спросит один раз;
+                 «Убрать» — одно окно Windows забирает его обратно (app.js renderHelper) -->
+            <div class="settings__row" id="helper-row" hidden>
+              <small id="helper-state"></small>
+              <button class="btn btn--sm" id="btn-helper-remove" data-i18n="helper_remove" hidden></button>
+            </div>
             <!-- 0.9.0: античит лаунчера (src-tauri/src/anticheat.rs): что смотрит и что уходит серверу -->
             <p class="dialog__hint" data-i18n="ac_note"></p>
             <!-- 0.9.0: что уходит серверу по «Играть» (src-tauri/src/launchapi.rs, README 7ф) -->

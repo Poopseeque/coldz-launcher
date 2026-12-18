@@ -111,6 +111,9 @@ pub struct Settings {
     /// 0.9.9: the sign-in through the COLDZ server has been needed on this PC once (the check said `via`, FiveM could not sign
     /// in or could not update): «Играть» turns it on by itself from then on (lib.rs `mark_signin_needed`).
     pub signin_needed: bool,
+    /// 0.9.9: the player took the Windows permission back in «Настройки» (helper.rs): the prompt does not give it again
+    /// until he allows it there.
+    pub helper_off: bool,
 }
 
 pub fn load(path: &Path) -> Settings {
@@ -235,7 +238,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coldz-nick-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into(), wizard_done: true, signin_always: true, signin_chosen: true, signin_needed: true };
+        let s = Settings { nick: "Снег".into(), launcher_id: new_launcher_id(), fivem_path: r"D:\Игры\FiveM\FiveM.exe".into(), last_route: "177.3.198.34:30120".into(), signin_route: "on".into(), window: Some(crate::window::Geometry { x: 10.0, y: 20.0, w: 1200.0, h: 700.0, maximized: false }), tray: true, netfix: true, tex_budget_off: true, tex_budget_mode: "manual".into(), tex_budget_level: 14, gfx_preset: "potato".into(), wizard_done: true, signin_always: true, signin_chosen: true, signin_needed: true, helper_off: true };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"fivemPath\""));

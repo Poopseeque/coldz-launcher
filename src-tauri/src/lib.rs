@@ -33,6 +33,7 @@ mod conflicts;
 mod fivem;
 mod gamebuild;
 mod gfx;
+mod helper;
 mod hosts;
 mod launchapi;
 mod localcode;
@@ -1845,16 +1846,51 @@ fn signin_lock() -> std::sync::MutexGuard<'static, SigninRun> {
 
 /// The elevated copy (`--coldz-hosts <file> [--coldz-watch <pid> <created> <name>]`, main.rs): writes the block; with
 /// `--coldz-watch` stays and takes it out again when the launcher is gone (hosts.rs).
+/// 0.9.9: `--coldz-watch … --coldz-install` (helper.rs): once the block is in, the same copy gives the permission for good.
 pub fn hosts_main(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    helper::harden_dlls();
     let Some(file) = args.first() else { return 2 };
     match args.get(1).map(String::as_str) {
         None => hosts::apply(file),
         Some("--coldz-watch") => match hosts::Watch::parse(&args[2..]) {
-            Some(w) => hosts::guard(file, &w),
-            None => 2,
+            #[cfg(windows)]
+            Some(w) if args.len() == 6 && args[5] == "--coldz-install" => hosts::win::guard_then(&hosts::path(), file, &w, |launcher| {
+                let _ = helper::install_for(launcher);
+            }),
+            Some(w) if args.len() == 5 => hosts::guard(file, &w),
+            _ => 2,
         },
         Some(_) => 2,
     }
+}
+
+/// 0.9.9: `--coldz-task <six words>`: what the scheduled task runs (helper.rs, elevated, no prompt).
+pub fn task_main(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    return helper::task_main(args);
+    #[cfg(not(windows))]
+    {
+        let _ = args;
+        2
+    }
+}
+
+/// 0.9.9: `--coldz-uninstall` (elevated, helper.rs): the block, the task and the helper's folder out.
+pub fn uninstall_main() -> i32 {
+    #[cfg(windows)]
+    return helper::uninstall_main();
+    #[cfg(not(windows))]
+    4
+}
+
+/// 0.9.9: `--coldz-helper-remove` (the uninstaller's hook, src-tauri/windows/hooks.nsh): one Windows prompt when there is a
+/// permission to take back; always 0.
+pub fn helper_remove_main() -> i32 {
+    #[cfg(windows)]
+    return helper::remove_main();
+    #[cfg(not(windows))]
+    0
 }
 
 /// 0.6.0: the elevated copy for «Помощь со связью» (`--coldz-net <dir> --coldz-watch ...`, main.rs, zapret.rs).
@@ -2211,6 +2247,49 @@ fn owner_window(app: &AppHandle) -> isize {
     0
 }
 
+/// 0.9.9: how «Играть» turns the sign-in on here (helper.rs `choose`).
+fn helper_way() -> helper::Way {
+    if sandbox::on() {
+        return helper::Way::Prompt;
+    }
+    let portable = portable_dir().is_some();
+    let split = helper::split_admin();
+    let (version, task) = if portable || !split { (None, false) } else { helper::state() };
+    helper::choose(version, task, portable, split)
+}
+
+/// The news.json the launcher has in its cache (the helper reads it, believes it only with its signature).
+fn news_cache_file(app: &AppHandle) -> Option<PathBuf> {
+    cache_dir(app).map(|d| d.join("news.json")).filter(|p| p.is_file() && helper::valid_news_path(&p.to_string_lossy()).is_some())
+}
+
+/// 0.9.9: the block through the scheduled task (helper.rs). Ok: it is in, with exactly the names and the address the
+/// launcher uses (the helper takes them from its own list and the launcher's listener; another list, and it goes out
+/// again: the prompt follows).
+async fn signin_by_task(app: &AppHandle, setup: &signin::Setup, ip: std::net::IpAddr, hosts: &[String]) -> Result<hosts::Helper, String> {
+    #[cfg(windows)]
+    {
+        let news = news_cache_file(app);
+        let rescue = helper::rescue_ids(setup, &signin_lock().rescue);
+        let h = tauri::async_runtime::spawn_blocking(move || helper::request_on(news.as_deref(), &rescue))
+            .await
+            .map_err(|_| "задача".to_string())?
+            .map_err(|e| format!("{e:?}"))?;
+        match hosts::installed() {
+            Some((at, names)) if at == ip.to_string() && !hosts_differ(&names, hosts) => Ok(h),
+            other => {
+                let _ = tauri::async_runtime::spawn_blocking(move || h.stop(Duration::from_secs(8))).await;
+                Err(format!("помощник записал другое: {:?}", other.map(|(a, n)| (a, n.len()))))
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, setup, ip, hosts);
+        Err("не Windows".into())
+    }
+}
+
 /// The line about Windows asking stays on screen at least this long before Windows does.
 const PROMPT_NOTICE: Duration = Duration::from_millis(1800);
 const CONNECT_NOTICE: Duration = Duration::from_millis(1200);
@@ -2253,12 +2332,39 @@ async fn signin_enable(app: AppHandle) -> Result<SigninStatus, String> {
     let hosts = route_names(&setup);
     let ip = start_forwarder(&setup, tunnel, hosts.clone())?;
     tokio::time::sleep(CONNECT_NOTICE.saturating_sub(shown.elapsed())).await;
-    let _ = app.emit("signin-step", "prompt");
+    // 0.9.9 (helper.rs, README 9): the permission given once: the scheduled task writes the block, no Windows prompt. Any
+    // error of that way, and the prompt follows as before (and gives the permission again).
+    let way = helper_way();
+    if way == helper::Way::Task {
+        match signin_by_task(&app, &setup, ip, &hosts).await {
+            Ok(h) => {
+                {
+                    let mut run = signin_lock();
+                    run.active = true;
+                    run.helper = Some(h);
+                }
+                let _ = update_settings(&app, |s| s.signin_route = "on".into());
+                if let Some(log) = net_log_path(&app) {
+                    let line = format!("резервный маршрут входа включён без окна Windows (разрешение выдано): {} хостов → {ip}", hosts.len());
+                    fivem::write_log(&log, &line, &hosts);
+                }
+                return Ok(signin_status_now());
+            }
+            Err(why) => {
+                if let Some(log) = net_log_path(&app) {
+                    fivem::write_log(&log, &format!("разрешение Windows не сработало ({why}): спросим Windows"), &[]);
+                }
+            }
+        }
+    }
+    let helper_off = settings_path(&app).map(|p| nick::load(&p).helper_off).unwrap_or(false);
+    let install = way == helper::Way::PromptInstall && !helper_off;
+    let _ = app.emit("signin-step", if install { "prompt_once" } else { "prompt" });
     tokio::time::sleep(PROMPT_NOTICE).await;
     let block = signin::block(&ip.to_string(), &hosts);
     let work = signin_work_dir(&app);
     let owner = owner_window(&app);
-    let written = tauri::async_runtime::spawn_blocking(move || hosts::request_guarded(&block, &work, owner))
+    let written = tauri::async_runtime::spawn_blocking(move || hosts::request_guarded(&block, &work, owner, install))
         .await
         .map_err(|_| "failed".to_string())?;
     match written {
@@ -2273,6 +2379,23 @@ async fn signin_enable(app: AppHandle) -> Result<SigninStatus, String> {
             if let Some(log) = net_log_path(&app) {
                 let how = if stays { "уберёт их сам при закрытии" } else { "при закрытии спросит Windows ещё раз" };
                 fivem::write_log(&log, &format!("резервный маршрут входа включён: {} хостов → {}; {how}", hosts.len(), ip), &hosts);
+            }
+            if install {
+                // the same copy installs the helper right after the block is in: a few seconds
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    let (version, task) = tauri::async_runtime::spawn_blocking(helper::state).await.unwrap_or((None, false));
+                    if let Some(log) = net_log_path(&app) {
+                        let line = if task && version.is_some() {
+                            format!("разрешение Windows выдано: помощник {} в Program Files, дальше без окна", version.unwrap_or(0))
+                        } else {
+                            format!("разрешение Windows не выдано (помощник {version:?}, задание {task}): дальше снова окно")
+                        };
+                        fivem::write_log(&log, &line, &[]);
+                    }
+                    let _ = app.emit("helper-changed", ());
+                });
             }
             Ok(signin_status_now())
         }
@@ -2296,6 +2419,11 @@ fn release_block(app: &AppHandle, ask: bool) -> Result<(), hosts::Refused> {
         }
     }
     if hosts::installed().is_none() {
+        return Ok(());
+    }
+    // 0.9.9: the permission given once takes it out without a prompt too
+    #[cfg(windows)]
+    if helper_way() == helper::Way::Task && helper::request_off().is_ok() {
         return Ok(());
     }
     if !ask {
@@ -2351,6 +2479,80 @@ fn set_signin_always(app: AppHandle, on: bool) -> Prefs {
         fivem::write_log(&log, &format!("«Всегда входить через сервер COLDZ» {what} в настройках (выбор игрока)"), &[]);
     }
     prefs_of(&saved)
+}
+
+/// 0.9.9: «Разрешение Windows» in «Настройки» → «Связь» (helper.rs). `granted`: the helper and the task of this user are
+/// there; `can`: this launcher may get one (not portable, an administrator without the rights).
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct HelperInfo {
+    granted: bool,
+    can: bool,
+    /// The player took it back («Разрешить» gives the next prompt the job again).
+    off: bool,
+}
+
+#[tauri::command]
+async fn helper_info(app: AppHandle) -> HelperInfo {
+    let none = HelperInfo { granted: false, can: false, off: false };
+    if sandbox::on() {
+        return none;
+    }
+    let off = settings_path(&app).map(|p| nick::load(&p).helper_off).unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let portable = portable_dir().is_some();
+        let (version, task) = if portable { (None, false) } else { helper::state() };
+        HelperInfo { granted: version.is_some() && task, can: !portable && helper::split_admin(), off }
+    })
+    .await
+    .unwrap_or(none)
+}
+
+/// «Разрешить» after «Убрать»: the next Windows prompt gives the permission again.
+#[tauri::command]
+async fn helper_allow(app: AppHandle) -> HelperInfo {
+    let _ = update_settings(&app, |s| s.helper_off = false);
+    if let Some(log) = net_log_path(&app) {
+        fivem::write_log(&log, "разрешение Windows снова можно выдать (выбор игрока)", &[]);
+    }
+    helper_info(app).await
+}
+
+/// «Убрать»: one Windows prompt takes the block, the task and the helper's folder out (helper.rs `remove`). The route goes
+/// off with it. Err: cancelled («Нет»), failed.
+#[tauri::command]
+async fn helper_remove(app: AppHandle) -> Result<HelperInfo, String> {
+    if sandbox::on() {
+        return Err("cancelled".into());
+    }
+    let owner = owner_window(&app);
+    #[cfg(windows)]
+    let removed = {
+        // the helper of the task stops first (no prompt); then the one prompt takes the rest
+        let handle = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || release_block(&handle, false)).await;
+        tauri::async_runtime::spawn_blocking(move || helper::remove(owner)).await.map_err(|_| "failed".to_string())?
+    };
+    #[cfg(not(windows))]
+    let removed: Result<(), hosts::Refused> = {
+        let _ = owner;
+        Err(hosts::Refused::Failed)
+    };
+    let active = { signin_lock().active };
+    if active && hosts::installed().is_none() {
+        signin_is_off(&app, "резервный маршрут входа выключен: разрешение Windows убрано");
+    }
+    if let Some(log) = net_log_path(&app) {
+        fivem::write_log(&log, &format!("разрешение Windows убрать: {removed:?}"), &[]);
+    }
+    match removed {
+        Ok(()) => {
+            let _ = update_settings(&app, |s| s.helper_off = true);
+            Ok(helper_info(app).await)
+        }
+        Err(hosts::Refused::Cancelled) => Err("cancelled".into()),
+        Err(hosts::Refused::Failed) => Err("failed".into()),
+    }
 }
 
 /// At the launcher's exit, on the main thread: the block must not outlive the forwarder.
@@ -2420,6 +2622,18 @@ async fn signin_resume(app: AppHandle) {
                 }
                 stop_forwarder();
             }
+        }
+    }
+    // 0.9.9: the permission given once: out without a prompt
+    #[cfg(windows)]
+    {
+        let quiet = tauri::async_runtime::spawn_blocking(|| helper_way() == helper::Way::Task && helper::request_off().is_ok()).await;
+        if matches!(quiet, Ok(true)) {
+            let _ = update_settings(&app, |s| s.signin_route = "off".into());
+            if let Some(log) = net_log_path(&app) {
+                fivem::write_log(&log, "резервный маршрут входа: старые строки hosts убраны при запуске (без окна Windows)", &[]);
+            }
+            return;
         }
     }
     // 0.5.7: the window (it needs a moment to come up) says what Windows is about to ask
@@ -3698,6 +3912,9 @@ pub fn run() {
             play,
             close_fivem,
             resend_link,
+            helper_info,
+            helper_remove,
+            helper_allow,
             get_nick,
             send_nick,
             server_status,
@@ -4231,6 +4448,74 @@ mod tests {
         let resend = &me[me.find("fn resend_link(").unwrap()..];
         let resend = &resend[..resend.find("\n}\n").unwrap()];
         assert!(resend.contains("!= running::Decision::PassLink") && !resend.contains("watch_trap"));
+    }
+
+    /// 0.9.9 (Alexander 18.12: «Да, убирай окно», helper.rs, README 9): the Windows permission given once; the window, the
+    /// order in `signin_enable`, the flags of main.rs, the uninstaller's hook.
+    #[test]
+    fn one_windows_permission() {
+        let i18n = include_str!("../../ui/i18n.js");
+        let app = include_str!("../../ui/app.js").replace("\r\n", "\n");
+        let html = include_str!("../../ui/index.html");
+        for key in [
+            "via_prompt_once", "helper_granted", "helper_not_yet", "helper_off", "helper_remove", "helper_allow", "helper_removing",
+            "helper_removed", "helper_remove_cancelled", "helper_remove_failed",
+        ] {
+            let lines: Vec<&str> = i18n.lines().filter(|l| l.starts_with(&format!("    {key}: \""))).collect();
+            assert_eq!(lines.len(), 4, "{key}");
+            for l in lines {
+                let text = l.split_once(": \"").unwrap().1.to_lowercase();
+                for bad in ["—", "rockstar", "обход", "vpn", "маршрут", "релей", "http", "zapret", "uac", "планировщик", "scheduler", "program files", "helper"] {
+                    assert!(!text.contains(bad), "{key}: {l}");
+                }
+            }
+            assert!(app.contains(&format!("\"{key}\"")) || app.contains(&format!("\"via_\" + viaStep")), "{key} is used");
+        }
+        assert!(html.contains("id=\"helper-row\"") && html.contains("id=\"btn-helper-remove\""));
+        assert!(app.contains("invoke(\"helper_info\")") && app.contains("invoke(\"helper_remove\")") && app.contains("invoke(\"helper_allow\")"));
+        assert!(app.contains("[\"connect\", \"prompt\", \"prompt_once\", \"cleanup\"]"));
+        assert!(app.contains("listen(\"helper-changed\""));
+        // «Играть»: the task first; its error, and the prompt as before (with the install when this PC may have it)
+        let me = include_str!("lib.rs").replace("\r\n", "\n");
+        let enable = &me[me.find("async fn signin_enable(").unwrap()..];
+        let enable = &enable[..enable.find("\n}\n").unwrap()];
+        let at = |what: &str| enable.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("start_forwarder(") < at("let way = helper_way();"));
+        assert!(at("let way = helper_way();") < at("signin_by_task(&app, &setup, ip, &hosts)"));
+        assert!(at("signin_by_task(&app, &setup, ip, &hosts)") < at("app.emit(\"signin-step\", if install"));
+        assert!(enable.contains("let install = way == helper::Way::PromptInstall && !helper_off;"));
+        assert!(enable.contains("hosts::request_guarded(&block, &work, owner, install)"));
+        // what the task wrote is checked against what the launcher uses
+        let by_task = &me[me.find("async fn signin_by_task(").unwrap()..];
+        assert!(by_task[..by_task.find("\n}\n").unwrap()].contains("!hosts_differ(&names, hosts)"));
+        for cmd in ["helper_info,", "helper_remove,", "helper_allow,"] {
+            assert!(me.contains(&format!("            {cmd}\n")), "{cmd}");
+        }
+        // the flags come before Tauri (the single-instance plugin would hand them to the running launcher)
+        let main = include_str!("main.rs").replace("\r\n", "\n");
+        for flag in ["\"--coldz-task\"", "\"--coldz-uninstall\"", "\"--coldz-helper-remove\""] {
+            assert!(main.find(flag).unwrap() < main.find("coldz_launcher_lib::run()").unwrap(), "{flag}");
+        }
+        // the task's words are looked at first and only as the first argument: `$(Arg0)` is chosen by the caller, a
+        // `--coldz-hosts` or `--coldz-net` in it must not reach the other elevated entries
+        assert!(main.contains("if args.get(1).map(String::as_str) == Some(\"--coldz-task\") {"));
+        assert!(main.find("Some(\"--coldz-task\")").unwrap() < main.find("\"--coldz-hosts\"").unwrap());
+        assert!(main.find("Some(\"--coldz-task\")").unwrap() < main.find("\"--coldz-net\"").unwrap());
+        assert!(!main.contains("position(|a| a == \"--coldz-task\")"));
+        // the install flag only as the last of exactly six words after --coldz-hosts
+        assert!(me.contains("Some(w) if args.len() == 6 && args[5] == \"--coldz-install\""));
+        assert!(me.contains("Some(w) if args.len() == 5 => hosts::guard(file, &w),"));
+        // the uninstaller takes the permission back, an update does not
+        let conf = include_str!("../tauri.conf.json");
+        assert!(conf.contains("\"installMode\": \"currentUser\"") && conf.contains("\"installerHooks\": \"./windows/hooks.nsh\""));
+        let hook = include_str!("../windows/hooks.nsh");
+        assert!(hook.contains("!macro NSIS_HOOK_PREUNINSTALL") && hook.contains("${If} $UpdateMode <> 1"));
+        assert!(hook.contains("ExecWait '\"$INSTDIR\\${MAINBINARYNAME}.exe\" --coldz-helper-remove'"));
+        let a = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let missing = "Z:\\nothing\\block.txt";
+        assert_eq!(hosts_main(&a(&[missing, "--coldz-watch", "4242424", "1", "0123456789abcdef0123456789abcdef", "--coldz-other"])), 2);
+        assert_eq!(hosts_main(&a(&[missing, "--coldz-watch", "4242424", "1", "0123456789abcdef0123456789abcdef", "x", "--coldz-install"])), 2);
+        assert_eq!(task_main(&a(&["on", "1"])), 2);
     }
 
     /// 0.9.9 (Alexander 18.12): «Нет» to the Windows prompt while the launcher's rule turned the sign-in on: no prompt by

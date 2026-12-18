@@ -545,6 +545,8 @@
     refreshGfx();
     gtaStatus = null;
     refreshGta();
+    helperNote = null;
+    refreshHelper();
   }
 
   // ------------------------------------------------------------ 0.9.1: the GTA folder FiveM uses (README 7ы)
@@ -618,10 +620,58 @@
     $("pref-signin").checked = !!prefs.signinAuto;
     const byRule = prefs.signinAuto && prefs.signinReason !== "chosen";
     $("pref-signin-hint").textContent = t(byRule ? "pref_signin_auto" : "pref_signin_hint");
-    const via = viaStep === "connect" ? "via_button" : viaStep === "prompt" ? "via_prompt" : viaStopping || signinNote
+    const via = viaStep === "connect" ? "via_button" : viaStep === "prompt" || viaStep === "prompt_once" ? "via_" + viaStep : viaStopping || signinNote
       || (signinActive() ? "signin_always_on" : prefs.signinAuto ? "signin_always_waits" : null);
     $("signin-state").hidden = !via;
     if (via) $("signin-state").textContent = t(via);
+    renderHelper();
+  }
+
+  // 0.9.9 (Александр 18.12: «Да, убирай окно», src-tauri/src/helper.rs, README 9): the Windows permission given once. One
+  // line in «Связь»: given (with «Убрать»: one Windows prompt takes it back), or that Windows asks once; nothing for the
+  // portable launcher or a standard user (they get the prompt as before).
+  let helper = { granted: false, can: false, off: false };
+  let helperNote = null;   // the key of what «Убрать» did
+  let helperBusy = false;
+  async function refreshHelper() {
+    helper = (await invoke("helper_info").catch(() => null)) || helper;
+    renderHelper();
+  }
+  function renderHelper() {
+    const show = helper.granted || helper.can || !!helperNote;
+    $("helper-row").hidden = !show;
+    if (!show) return;
+    const state = helper.granted ? "helper_granted" : helper.off ? "helper_off" : "helper_not_yet";
+    $("helper-state").textContent = t(state) + (helperNote ? " " + t(helperNote) : "");
+    // «Убрать» while it is given; «Разрешить» after he took it back (the next prompt gives it again)
+    const allow = !helper.granted && helper.off && helper.can;
+    $("btn-helper-remove").hidden = !helper.granted && !allow;
+    $("btn-helper-remove").disabled = helperBusy;
+    $("btn-helper-remove").textContent = t(helperBusy ? "helper_removing" : allow ? "helper_allow" : "helper_remove");
+  }
+  async function removeHelper() {
+    if (helperBusy) return;
+    if (!helper.granted) {
+      helper = (await invoke("helper_allow").catch(() => null)) || helper;
+      helperNote = null;
+      renderHelper();
+      return;
+    }
+    helperBusy = true;
+    helperNote = null;
+    renderHelper();
+    try {
+      helper = (await invoke("helper_remove")) || helper;
+      helperNote = "helper_removed";
+    } catch (e) {
+      helperNote = String(e || "") === "cancelled" ? "helper_remove_cancelled" : "helper_remove_failed";
+    }
+    helperBusy = false;
+    // the sign-in through the COLDZ server goes off with it
+    const now = await invoke("signin_status").catch(() => null);
+    if (now && net.report && net.report.signin) net.report.signin.active = !!now.active;
+    renderSettings();
+    renderFivem();
   }
 
   // ------------------------------------------------------------ 0.6.0: помощь со связью с FiveM (src-tauri/src/zapret.rs)
@@ -1369,7 +1419,8 @@
   let viaStep = null;
   const VIA_ERRORS = { cancelled: "via_cancelled", port_busy: "via_port_busy", no_route: "via_no_route", no_setup: "via_no_route" };
   function onSigninStep(step) {
-    viaStep = ["connect", "prompt", "cleanup"].includes(step) ? step : null;
+    // 0.9.9: prompt_once — this prompt also gives the permission for good (src-tauri/src/helper.rs): «спросит один раз»
+    viaStep = ["connect", "prompt", "prompt_once", "cleanup"].includes(step) ? step : null;
     renderFivem();
     renderSettings();
   }
@@ -2268,6 +2319,7 @@
     $("btn-min").onclick = minimizeWindow;
     $("pref-tray").onchange = (e) => setTray(e.target.checked);
     $("pref-signin").onchange = (e) => setSigninAlways(e.target.checked);
+    $("btn-helper-remove").onclick = removeHelper;
     // 0.8.0: the graphics preset (main screen and «Настройки»), the texture budget, the two cards of «Компьютер и помощь»
     document.querySelectorAll('input[name="preset"], input[name="gfx-preset"]').forEach((r) => { r.onchange = () => { if (r.checked) setGfxPreset(r.value); }; });
     document.querySelectorAll('input[name="gfx-budget"]').forEach((r) => { r.onchange = () => { if (r.checked) setBudgetMode(r.value); }; });
@@ -2391,6 +2443,7 @@
     T.event.listen("update-ready", () => { updateReady = true; renderUpdate(); }).catch(() => {});
     T.event.listen("storage-progress", (e) => onStorageProgress(e.payload)).catch(() => {});
     T.event.listen("signin-step", (e) => onSigninStep(e.payload)).catch(() => {});
+    T.event.listen("helper-changed", () => refreshHelper()).catch(() => {});
     T.event.listen("netfix-step", (e) => onNetfixStep(e.payload)).catch(() => {});
     T.event.listen("fivem-trap", (e) => onFivemTrap(e.payload)).catch(() => {});
     T.event.listen("fivem-update-fail", (e) => onFivemUpdateFail(e.payload)).catch(() => {});
@@ -2447,6 +2500,8 @@
     if (q.get("still") === "1") document.documentElement.classList.add("still");
     let netCalls = 0;
     let signinOn = q.get("route") === "on";
+    const helperMode = q.get("helper") || "no";
+    const helperMock = { granted: helperMode === "on", can: helperMode !== "no", off: helperMode === "off" };
     // 0.9.7: ?stale=1 — the route is on with the names of an older news.json (until it is turned on again)
     let signinStale = q.get("stale") === "1";
     let gtaMock = null;   // 0.9.1: the folder chosen in this preview
@@ -2652,11 +2707,30 @@
         await step("connect", 1200);
         const bad = { port: "port_busy", noroute: "no_route", cancel: "cancelled", fail: "failed" }[q.get("signin")];
         if (bad === "port_busy" || bad === "no_route") throw bad;
-        await step("prompt", 1800);
+        // 0.9.9: ?helper=on — the permission is given: no prompt; ?helper=new — this prompt gives it (the line says «один раз»)
+        if (helperMock.granted && !bad) {
+          signinOn = true;
+          signinStale = false;
+          return { active: true, ip: "127.0.0.1", hosts: 12, tunnel: "198.51.100.20:8443", quietOff: true };
+        }
+        await step(helperMock.can && !helperMock.off ? "prompt_once" : "prompt", 1800);
         if (bad) throw bad;
+        if (helperMock.can && !helperMock.off) helperMock.granted = true;
         signinOn = true;
         signinStale = false;
         return { active: true, ip: "127.0.0.1", hosts: 12, tunnel: "198.51.100.20:8443", quietOff: true };
+      }
+      // 0.9.9: ?helper=on|new|off|no — given | not yet | taken back | not for this launcher (portable, standard user);
+      // &helperremove=cancel|fail — what «Убрать» meets
+      if (cmd === "helper_info") return { ...helperMock };
+      if (cmd === "helper_allow") { helperMock.off = false; return { ...helperMock }; }
+      if (cmd === "helper_remove") {
+        await new Promise((r) => setTimeout(r, 1500));
+        const bad = { cancel: "cancelled", fail: "failed" }[q.get("helperremove")];
+        if (bad) throw bad;
+        signinOn = false;
+        Object.assign(helperMock, { granted: false, off: true });
+        return { ...helperMock };
       }
       if (cmd === "signin_disable") {
         await new Promise((r) => setTimeout(r, 600));

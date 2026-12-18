@@ -20,6 +20,12 @@
 //! not watch that user's process, so it works as in 0.4.0-0.5.4 (writes the block and exits; the launcher then asks
 //! once more when it closes).
 //!
+//! 0.9.9, one Windows permission for good (helper.rs, README 9): the same copy, asked with `--coldz-install`, also puts
+//! itself into `C:\Program Files\COLDZ\helper` and registers a scheduled task with no triggers; later the launcher starts
+//! that task instead of asking Windows, and the helper it runs (`--coldz-task`) writes the block and stays like `guard`
+//! does here (`stay`). Its names come only from the built-in list or a signed news.json, its loopback address from the
+//! launcher's own listener (helper.rs), never from the request.
+//!
 //! Known side effects, for the README: Windows Defender watches the hosts file (it flags redirects of Microsoft
 //! hosts; ours are Rockstar and Cfx.re names), some antiviruses (Kaspersky, Dr.Web) may ask about any change: the
 //! player sees the launcher's name. While the block is in, those hosts go through the launcher for every program
@@ -120,7 +126,7 @@ fn write_block(file: &Path, block: Option<&str>) -> i32 {
 }
 
 /// Takes the block out, trying again for a while: an antivirus may hold the file for a moment.
-fn remove_block(file: &Path, tries: u32) -> i32 {
+pub(crate) fn remove_block(file: &Path, tries: u32) -> i32 {
     for i in 0..tries {
         if i > 0 {
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -209,10 +215,15 @@ pub fn guard(block_file: &str, watch: &Watch) -> i32 {
 /// The elevated copy that stays, as the launcher sees it.
 #[derive(Debug)]
 pub struct Helper {
+    /// The copy the Windows prompt started (None: 0.9.9, the helper the scheduled task started, helper.rs: Windows gives
+    /// the launcher no handle to it).
     #[cfg(windows)]
-    process: std::os::windows::io::OwnedHandle,
+    process: Option<std::os::windows::io::OwnedHandle>,
     #[cfg(windows)]
     stop: std::os::windows::io::OwnedHandle,
+    /// 0.9.9: the helper's mutex (`Local\coldz-hosts-<name>-alive`): owned by it while it runs, abandoned when it ends.
+    #[cfg(windows)]
+    alive: Option<std::os::windows::io::OwnedHandle>,
 }
 
 #[cfg(windows)]
@@ -224,7 +235,7 @@ pub fn request(_block: Option<&str>, _work: &Path, _owner: isize) -> Result<(), 
 }
 
 #[cfg(not(windows))]
-pub fn request_guarded(_block: &str, _work: &Path, _owner: isize) -> Result<Option<Helper>, Refused> {
+pub fn request_guarded(_block: &str, _work: &Path, _owner: isize, _install: bool) -> Result<Option<Helper>, Refused> {
     Err(Refused::Failed)
 }
 
@@ -247,7 +258,7 @@ pub(crate) mod win {
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, FILETIME, HANDLE, HWND, LPARAM,
-        LRESULT, WAIT_OBJECT_0, WPARAM,
+        LRESULT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
     };
     use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -271,7 +282,7 @@ pub(crate) mod win {
     const DONE_TIMEOUT: Duration = Duration::from_secs(120);
     pub(crate) const WINDOW_CLASS: &str = "coldz-hosts-guard";
 
-    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+    pub(crate) fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
@@ -286,7 +297,7 @@ pub(crate) mod win {
 
     // ------------------------------------------------------------ the elevated side
 
-    fn process_created(h: HANDLE) -> Option<u64> {
+    pub(crate) fn process_created(h: HANDLE) -> Option<u64> {
         let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
         let (mut created, mut a, mut b, mut c) = (zero, zero, zero, zero);
         let ok = unsafe { GetProcessTimes(h, &mut created, &mut a, &mut b, &mut c) };
@@ -317,15 +328,23 @@ pub(crate) mod win {
     }
 
     pub(crate) fn launcher(watch: &Watch) -> Asked {
+        launcher_of(watch, true)
+    }
+
+    /// `same_exe` false: 0.9.9, the helper of the scheduled task (helper.rs) runs from Program Files, the launcher from its
+    /// own folder: the process must only run and have been started at `created` (what the helper writes is decided by
+    /// its own list and the launcher's listener, not by who asks).
+    pub(crate) fn launcher_of(watch: &Watch, same_exe: bool) -> Asked {
         let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, watch.pid) };
         let Some(h) = (unsafe { owned(h) }) else {
             return if unsafe { GetLastError() } == ERROR_ACCESS_DENIED { Asked::OtherUser } else { Asked::Gone };
         };
         let mine = std::env::current_exe().ok();
-        let same = match (process_image(raw(&h)), mine) {
-            (Some(theirs), Some(mine)) => same_file(&theirs, &mine),
-            _ => false,
-        };
+        let same = !same_exe
+            || match (process_image(raw(&h)), mine) {
+                (Some(theirs), Some(mine)) => same_file(&theirs, &mine),
+                _ => false,
+            };
         let running = unsafe { WaitForSingleObject(raw(&h), 0) } != WAIT_OBJECT_0;
         if same && running && process_created(raw(&h)) == Some(watch.created) {
             Asked::Launcher(h)
@@ -430,6 +449,12 @@ pub(crate) mod win {
     }
 
     pub(super) fn guard(file: &Path, block_file: &str, watch: &Watch) -> i32 {
+        guard_then(file, block_file, watch, |_| {})
+    }
+
+    /// `guard`; `then` runs once the block is in and the launcher knows (0.9.9: `--coldz-install`, helper.rs), with the
+    /// launcher's process. Not for another Windows account: there is nothing of his to install for.
+    pub(crate) fn guard_then(file: &Path, block_file: &str, watch: &Watch, then: impl FnOnce(HANDLE)) -> i32 {
         let block = match read_block(block_file) {
             Ok(Some(b)) => b,
             Ok(None) => return write_block(file, None),
@@ -440,17 +465,27 @@ pub(crate) mod win {
             Asked::OtherUser => return write_block(file, Some(&block)),
             Asked::Gone => return 5,
         };
+        stay(file, &block, launcher, watch, then)
+    }
+
+    /// Writes `block` (checked: every line `valid_block_line`), tells the launcher, runs `then`, and stays until the launcher
+    /// ends, asks to stop, or Windows logs off; the block goes out again in every case.
+    pub(crate) fn stay(file: &Path, block: &str, launcher: OwnedHandle, watch: &Watch, then: impl FnOnce(HANDLE)) -> i32 {
+        if !block.lines().all(crate::signin::valid_block_line) {
+            return 3;
+        }
         let ready = open_event(&watch.event("ready"), EVENT_MODIFY_STATE);
         let stop = open_event(&watch.event("stop"), SYNCHRONIZATION_SYNCHRONIZE);
         let (Some(ready), Some(stop)) = (ready, stop) else { return 5 };
         let window = SessionWindow::create(file);
-        let code = write_block(file, Some(&block));
+        let code = write_block(file, Some(block));
         if code != 0 {
             // half written (the disk is full, an antivirus cut in): what is there goes away again
             let _ = remove_block(file, 4);
             return code;
         }
         unsafe { SetEvent(raw(&ready)) };
+        then(raw(&launcher));
         wait(&launcher, &stop);
         let code = remove_block(file, 40);
         drop(window);
@@ -463,6 +498,11 @@ pub(crate) mod win {
     /// the prompt then comes up in front of it, not blinking on the taskbar. Blocks while the prompt is open.
     pub(crate) fn start_elevated(params: &str, owner: isize) -> Result<OwnedHandle, Refused> {
         let exe = std::env::current_exe().map_err(|_| Refused::Failed)?;
+        start_elevated_exe(&exe, params, owner)
+    }
+
+    /// `start_elevated` with another exe (0.9.9: helper.rs tests that need a built launcher).
+    pub(crate) fn start_elevated_exe(exe: &Path, params: &str, owner: isize) -> Result<OwnedHandle, Refused> {
         let verb = wide(std::ffi::OsStr::new("runas"));
         let exe_w = wide(exe.as_os_str());
         let params = wide(std::ffi::OsStr::new(params));
@@ -503,7 +543,7 @@ pub(crate) mod win {
         done
     }
 
-    fn exit_code(process: &OwnedHandle) -> u32 {
+    pub(crate) fn exit_code(process: &OwnedHandle) -> u32 {
         let mut code: u32 = 1;
         unsafe { GetExitCodeProcess(raw(process), &mut code) };
         code
@@ -526,10 +566,13 @@ pub(crate) mod win {
     /// Writes `block` through the elevated copy, which stays and removes it when this process ends or asks (see the
     /// module doc). Ok(None): the block is written, but the copy could not stay (the prompt was confirmed by another
     /// Windows account): `request(None, ...)` removes the block then. Blocks like `request`.
-    pub fn request_guarded(block: &str, work: &Path, owner: isize) -> Result<Option<Helper>, Refused> {
+    /// 0.9.9: `install` — the same prompt also gives the permission for good (`--coldz-install`, helper.rs).
+    pub fn request_guarded(block: &str, work: &Path, owner: isize, install: bool) -> Result<Option<Helper>, Refused> {
         let ask = Ask::new()?;
         with_block_file(block, work, |file| {
-            let process = start_elevated(&format!("--coldz-hosts \"{}\" {}", file.display(), ask.watch.args()), owner)?;
+            let tail = if install { " --coldz-install" } else { "" };
+            let process =
+                start_elevated(&format!("--coldz-hosts \"{}\" {}{tail}", file.display(), ask.watch.args()), owner)?;
             ask.wait(process, READY_TIMEOUT)
         })
     }
@@ -539,6 +582,8 @@ pub(crate) mod win {
         pub watch: Watch,
         ready: OwnedHandle,
         stop: OwnedHandle,
+        /// 0.9.9: the helper of the scheduled task sets it when it refuses (the launcher has no handle to wait for).
+        failed: OwnedHandle,
     }
 
     impl Ask {
@@ -560,8 +605,8 @@ pub(crate) mod win {
                     Ok(h)
                 }
             };
-            let (ready, stop) = (event("ready")?, event("stop")?);
-            Ok(Ask { watch, ready, stop })
+            let (ready, stop, failed) = (event("ready")?, event("stop")?, event("failed")?);
+            Ok(Ask { watch, ready, stop, failed })
         }
 
         /// The copy has started: until it says the block is in, or ends.
@@ -569,7 +614,7 @@ pub(crate) mod win {
             let handles = [raw(&self.ready), raw(&process)];
             let r = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, limit.as_millis() as u32) };
             if r == WAIT_OBJECT_0 {
-                return Ok(Some(Helper { process, stop: self.stop }));
+                return Ok(Some(Helper { process: Some(process), stop: self.stop, alive: None }));
             }
             if r == WAIT_OBJECT_0 + 1 {
                 return if exit_code(&process) == 0 { Ok(None) } else { Err(Refused::Failed) };
@@ -578,20 +623,59 @@ pub(crate) mod win {
             unsafe { SetEvent(raw(&self.stop)) };
             Err(Refused::Failed)
         }
+
+        /// 0.9.9: the helper the scheduled task started (helper.rs): until it says the block is in, or that it refused.
+        pub(crate) fn wait_task(self, limit: Duration) -> Result<Helper, Refused> {
+            let handles = [raw(&self.ready), raw(&self.failed)];
+            let r = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, limit.as_millis() as u32) };
+            if r == WAIT_OBJECT_0 {
+                // it made the mutex before it said ready; without it the helper is seen as gone
+                let alive = open_mutex(&self.watch.event("alive"));
+                return Ok(Helper { process: None, stop: self.stop, alive });
+            }
+            unsafe { SetEvent(raw(&self.stop)) };
+            Err(Refused::Failed)
+        }
+    }
+
+    pub(crate) fn open_mutex(name: &str) -> Option<OwnedHandle> {
+        use windows_sys::Win32::System::Threading::OpenMutexW;
+        let name = wide(std::ffi::OsStr::new(name));
+        unsafe { owned(OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr())) }
     }
 
     impl Helper {
         pub fn alive(&self) -> bool {
-            unsafe { WaitForSingleObject(raw(&self.process), 0) != WAIT_OBJECT_0 }
+            match (&self.process, &self.alive) {
+                (Some(p), _) => unsafe { WaitForSingleObject(raw(p), 0) != WAIT_OBJECT_0 },
+                // the helper owns it while it runs: anything but a timeout (abandoned, or ours now) means it is gone
+                (None, Some(m)) => unsafe { WaitForSingleObject(raw(m), 0) == WAIT_TIMEOUT },
+                (None, None) => false,
+            }
         }
 
-        /// Asks the copy to take the block out and waits for it to end. True: it did, and reported no error.
+        /// Asks the copy to take the block out and waits for it to end. True: it did, and reported no error (0.9.9, the
+        /// helper of the scheduled task: it ended and the block is out).
         pub fn stop(&self, limit: Duration) -> bool {
             unsafe { SetEvent(raw(&self.stop)) };
             let until = Instant::now() + limit;
             let left = until.saturating_duration_since(Instant::now()).as_millis() as u32;
-            let waited = unsafe { WaitForSingleObject(raw(&self.process), left) };
-            waited == WAIT_OBJECT_0 && exit_code(&self.process) == 0
+            match (&self.process, &self.alive) {
+                (Some(p), _) => {
+                    let waited = unsafe { WaitForSingleObject(raw(p), left) };
+                    waited == WAIT_OBJECT_0 && exit_code(p) == 0
+                }
+                (None, Some(m)) => {
+                    let waited = unsafe { WaitForSingleObject(raw(m), left) };
+                    waited != WAIT_TIMEOUT && super::installed().is_none()
+                }
+                (None, None) => {
+                    while Instant::now() < until && super::installed().is_some() {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    super::installed().is_none()
+                }
+            }
         }
     }
 }

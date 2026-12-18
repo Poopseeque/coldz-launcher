@@ -44,15 +44,17 @@ tokio = { version = "1", features = ["rt", "io-util"] }
 [target.'cfg(windows)'.dependencies]
 # 0.7.4 (shellrun.rs): the desktop shell starts FiveM (IShellDispatch2::ShellExecute). The same version Tauri already has.
 # 0.7.6 (texbudget.rs): the video memory of the graphics card (DXGI adapters) — the same crate, one more module.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_TaskScheduler"] }
 winreg = "0.55"
 # FiveM already running? (running.rs: process list, visible windows, close stuck FiveM). 0.59 is already in the tree.
 # 0.3.2 (fivem.rs): Desktop, Downloads and Start menu folders (UI_Shell, System_Com), the "Choose FiveM.exe" dialog
 # (UI_Controls_Dialogs), shortcut paths in the ANSI code page (Globalization)
 # 0.5.7 (hosts.rs): the elevated copy that stays: events (Security), a hidden window (Graphics_Gdi, System_LibraryLoader),
 # the system folder (System_SystemInformation)
+# 0.9.9 (helper.rs): the rights of the helper's folder (Security_Authorization), the launcher's listener (IpHelper); the
+# Task Scheduler (windows: System_TaskScheduler)
 # 0.9.0 (anticheat.rs): a debugger on the game process (System_Diagnostics_Debug), active drivers (System_Services)
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Com", "Win32_UI_Controls_Dialogs", "Win32_Globalization", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Com", "Win32_UI_Controls_Dialogs", "Win32_Globalization", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Diagnostics_Debug", "Win32_Security_Authorization", "Win32_NetworkManagement_IpHelper"] }
 
 [profile.release]
 codegen-units = 1
