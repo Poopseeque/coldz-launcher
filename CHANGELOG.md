@@ -3,7 +3,7 @@
 Новые версии сверху. Первая строка записи: текст для `npm run release -- -Notes "…"` (он попадает в `latest.json`
 и в описание выпуска на GitHub), ниже подробности. Порядок выпуска: README, раздел 5, и `docs/ПРАВИЛА.md`.
 
-## 0.9.9 (не выпущено)
+## 0.9.9 (18.12.2026)
 
 - Вход в FiveM стал проще: если нужно, лаунчер сам проводит его через сервер COLDZ, ничего включать не надо. Windows спросит разрешение один раз, дальше без окна. Если FiveM не смог войти или вход на сервер не начался, лаунчер сам попробует ещё раз.
 - EN: Signing in to FiveM is simpler: when needed, the launcher takes it through the COLDZ server by itself, nothing to turn on. Windows asks for permission once, after that no window. If FiveM could not sign in or joining the server did not start, the launcher tries again by itself.
