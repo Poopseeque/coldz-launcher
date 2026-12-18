@@ -792,17 +792,23 @@ mod win {
         Ok(())
     }
 
-    /// `--coldz-uninstall` (elevated): the block, the task of this user, and the folder when no task of anybody is left.
+    /// `--coldz-uninstall` (elevated): the block, the task of this user, and the helper's folder when no task of anybody is
+    /// left (`Program Files\COLDZ` only if it is empty then).
     pub fn uninstall_main() -> i32 {
         harden_dlls();
         let mut code = crate::hosts::remove_block(&crate::hosts::path(), 8);
         let Some(sid) = current_sid() else { return 4 };
         match sched::unregister(&sid) {
             Ok(true) => {
-                if let Some(root) = root_dir() {
-                    if is_plain_dir(&root) && std::fs::remove_dir_all(&root).is_err() {
+                // only the helper's own folder; `Program Files\COLDZ` itself goes only when nothing else is in it
+                // (something of the player's may live there: never a recursive delete of it)
+                if let (Some(root), Some(dir)) = (root_dir(), helper_dir()) {
+                    if is_plain_dir(&root) && is_plain_dir(&dir) && std::fs::remove_dir_all(&dir).is_err() {
                         // the exe of a helper still running: Windows takes it out at the next start
-                        delete_at_reboot(&root);
+                        delete_at_reboot(&dir);
+                    }
+                    if is_plain_dir(&root) {
+                        let _ = std::fs::remove_dir(&root);
                     }
                 }
             }
